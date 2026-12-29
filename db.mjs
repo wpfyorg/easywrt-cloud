@@ -40,7 +40,6 @@ export function tx(db, fn) {
 
 export function deleteRouter(ctx, routerId) {
   const db = ctx.db;
-  rmSync(join(ctx.dataDir, 'backups', String(routerId)), { recursive: true, force: true });
   tx(db, () => {
     for (const table of ['samples', 'samples_hourly', 'devices', 'device_traffic', 'snapshots',
       'backups', 'actions', 'alert_events']) {
@@ -49,6 +48,7 @@ export function deleteRouter(ctx, routerId) {
     run(db, 'DELETE FROM pairings WHERE router_id = ?', routerId);
     run(db, 'DELETE FROM routers WHERE id = ?', routerId);
   });
+  rmSync(join(ctx.dataDir, 'backups', String(routerId)), { recursive: true, force: true });
 }
 
 export function deleteBackupFile(ctx, routerId, backupId) {
