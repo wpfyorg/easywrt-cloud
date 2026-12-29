@@ -277,6 +277,22 @@ test('backups: retention follows the plan limit', async () => {
   }
 });
 
+test('backups: the 14-day grace period keeps the Premium backup limit', async () => {
+  const app = await startApp();
+  try {
+    const router = await pairedRouter(app, 'owner@example.com');
+    const user = app.ctx.db.prepare('SELECT * FROM users').get();
+    // Trial ended 3 days ago: Premium is over, but the grace period still applies.
+    app.ctx.db.prepare('UPDATE users SET trial_end = ? WHERE id = ?').run(app.now - 3 * 86400, user.id);
+    for (let i = 0; i < 3; i++) {
+      assert.equal((await app.api.putBinary('/v1/backups', Buffer.from(`g${i}`), router.token)).status, 200);
+    }
+    assert.equal(app.ctx.db.prepare('SELECT count(*) AS n FROM backups WHERE router_id = ?').get(router.id).n, 3);
+  } finally {
+    await app.close();
+  }
+});
+
 test('pairing and pairing poll enforce body size and start rate limit', async () => {
   const app = await startApp();
   try {

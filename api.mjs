@@ -2,7 +2,7 @@ import { randomInt, createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { all, get, run, tx, deleteBackupFile } from './db.mjs';
-import { isPremium, limitsFor } from './billing.mjs';
+import { isPremium, keepsPremiumData, limitsFor } from './billing.mjs';
 import { queueAlert, checkSustained } from './alerts.mjs';
 import {
   DAY, HOUR, allow, clampInt, clampNum, clampStr, fmtDate, hashToken, httpError,
@@ -341,7 +341,7 @@ async function putBackup(ctx, req, res, router) {
     throw err;
   }
   const user = get(db, 'SELECT * FROM users WHERE id = ?', router.user_id);
-  trimBackups(ctx, router, isPremium(ctx, user, now));
+  trimBackups(ctx, router, keepsPremiumData(ctx, user, now));
   return sendJson(res, 200, { id });
 }
 
