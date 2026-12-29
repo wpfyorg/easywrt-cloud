@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { connect } from 'node:net';
 import { startApp, signIn, pairedRouter, checkin } from './helpers.mjs';
 import { keepsPremiumData } from '../billing.mjs';
 
@@ -44,4 +45,23 @@ test('a failed payment keeps data through the 14-day grace period', () => {
   const sub = { plan: 'monthly', status: 'past_due', updated: now - 5 * 86400, period_end: now + 20 * 86400 };
   assert.equal(keepsPremiumData({ db: null }, user, now, sub), true);
   assert.equal(keepsPremiumData({ db: null }, user, now + 10 * 86400, sub), false);
+});
+
+test('malformed request targets return 400 without crashing the server', async () => {
+  const app = await startApp();
+  try {
+    const response = await new Promise((resolve, reject) => {
+      const socket = connect(app.server.address().port, '127.0.0.1', () => {
+        socket.write('GET //[ HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n');
+      });
+      let data = '';
+      socket.on('data', chunk => { data += chunk; });
+      socket.on('end', () => resolve(data));
+      socket.on('error', reject);
+    });
+    assert.match(response, /^HTTP\/1\.1 400/);
+    assert.equal((await app.api.get('/healthz')).status, 200);
+  } finally {
+    await app.close();
+  }
 });

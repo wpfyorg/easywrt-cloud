@@ -33,12 +33,13 @@ export function createApp({ env = process.env, ...overrides } = {}) {
 
 async function handle(ctx, req, res) {
   const started = performance.now();
-  const url = new URL(req.url || '/', 'http://local');
+  let url = null;
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Content-Security-Policy',
     "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; form-action 'self' https://checkout.dodopayments.com https://test.checkout.dodopayments.com; base-uri 'none'; frame-ancestors 'none'");
   try {
+    url = new URL(req.url || '/', 'http://local');
     if (url.pathname.startsWith('/v1/')) {
       await handleApi(ctx, req, res, url);
     } else if (url.pathname === '/billing/webhook' && req.method === 'POST') {
@@ -49,20 +50,22 @@ async function handle(ctx, req, res) {
       await handleWeb(ctx, req, res, url);
     }
   } catch (err) {
-    const status = Number.isInteger(err?.status) ? err.status : 500;
+    const status = !url ? 400 : Number.isInteger(err?.status) ? err.status : 500;
     if (!res.headersSent) {
-      const json = url.pathname.startsWith('/v1/') || url.pathname === '/billing/webhook';
+      const json = url && (url.pathname.startsWith('/v1/') || url.pathname === '/billing/webhook');
       res.writeHead(status, {
         'Content-Type': json ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8',
         'Cache-Control': 'no-store',
       });
-      res.end(json ? JSON.stringify({ ok: false }) : (status === 413 ? 'Too large' : 'Something went wrong'));
+      res.end(json ? JSON.stringify({ ok: false })
+        : (status === 413 ? 'Too large' : status === 400 ? 'Bad request' : 'Something went wrong'));
     } else if (!res.writableEnded) {
       res.end();
     }
   } finally {
     const ms = Math.round(performance.now() - started);
-    const logPath = url.pathname.startsWith('/telegram/webhook/') ? '/telegram/webhook/[redacted]' : url.pathname;
+    const pathname = url ? url.pathname : '[bad-request]';
+    const logPath = pathname.startsWith('/telegram/webhook/') ? '/telegram/webhook/[redacted]' : pathname;
     ctx.log(`${req.method} ${logPath} ${res.statusCode} ${ms}ms`);
   }
 }
