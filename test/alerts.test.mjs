@@ -171,6 +171,23 @@ test('alerts: sustained CPU, memory, and temperature need ten minutes over the l
   }
 });
 
+test('alerts: sustained alerts tolerate jittered sample timestamps', async () => {
+  const app = await startApp();
+  try {
+    const router = await pairedRouter(app, 'owner@example.com');
+    const base = app.now + 30;
+    // Eleven check-ins with jittered gaps, spanning just over ten minutes.
+    const offsets = [0, 57, 118, 176, 239, 301, 358, 421, 478, 542, 601];
+    for (const offset of offsets) {
+      app.setNow(base + offset);
+      await checkin(app, router.token, { cpu: 95, mem: 40, temp: 50 });
+    }
+    assert.equal(events(app, 'high_cpu').length, 1);
+  } finally {
+    await app.close();
+  }
+});
+
 test('alerts: backup missing fires when an online router with backups has none in 48 hours', async () => {
   const app = await startApp();
   try {

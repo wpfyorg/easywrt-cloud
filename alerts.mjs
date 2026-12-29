@@ -132,19 +132,27 @@ function thresholdText(kind, value) {
 // Requires ten minutes of continuous samples over the threshold.
 export function checkSustained(ctx, router, sample, now) {
   const db = ctx.db;
-  const w = get(db, `SELECT count(*) AS n, min(at) AS first_at,
-      count(cpu) AS cpu_n, min(cpu) AS cpu_min, max(cpu) AS cpu_max,
-      count(mem) AS mem_n, min(mem) AS mem_min, max(mem) AS mem_max,
-      count(temp) AS temp_n, min(temp) AS temp_min, max(temp) AS temp_max
-    FROM samples WHERE router_id = ? AND at >= ?`, router.id, now - 10 * MINUTE);
-  if (!w || w.n < 10 || w.first_at > now - 10 * MINUTE) return;
-  if (w.cpu_n === w.n && w.cpu_min > 90 && sample.cpu !== null) {
+  const rows = all(db, `SELECT at, cpu, mem, temp FROM samples
+    WHERE router_id = ? AND at >= ? AND at <= ? ORDER BY at`,
+  router.id, now - 11 * MINUTE, now);
+  const sustained = (key, limit) => {
+    let count = 0;
+    let first = null;
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const value = rows[i][key];
+      if (value === null || value <= limit) break;
+      count++;
+      first = rows[i].at;
+    }
+    return count >= 10 && first !== null && now - first >= 9 * MINUTE;
+  };
+  if (sustained('cpu', 90)) {
     queueAlert(ctx, router, 'high_cpu', thresholdText('high_cpu', sample.cpu), now);
   }
-  if (w.mem_n === w.n && w.mem_min > 90 && sample.mem !== null) {
+  if (sustained('mem', 90)) {
     queueAlert(ctx, router, 'high_mem', thresholdText('high_mem', sample.mem), now);
   }
-  if (w.temp_n === w.n && w.temp_min > 85 && sample.temp !== null) {
+  if (sustained('temp', 85)) {
     queueAlert(ctx, router, 'high_temp', thresholdText('high_temp', sample.temp), now);
   }
 }
