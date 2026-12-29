@@ -352,7 +352,7 @@ function renderRouterDetail(ctx, res, user, router, options = {}, status = 200) 
     WHERE dt.router_id = ? AND dt.hour >= ?
     GROUP BY dt.mac ORDER BY (coalesce(sum(dt.rx_bytes), 0) + coalesce(sum(dt.tx_bytes), 0)) DESC, dt.mac LIMIT 10`,
   router.id, cutoffHour);
-  const dns = dnsHistory(db, router.id, premium ? 30 : 7, now);
+  const dns = dnsHistory(db, router.id, Math.min(selected.days, limitsFor(premium).historyDays), now);
   const backups = all(db, 'SELECT * FROM backups WHERE router_id = ? ORDER BY id DESC LIMIT 30', router.id);
   const actions = all(db, 'SELECT * FROM actions WHERE router_id = ? ORDER BY id DESC LIMIT 10', router.id);
   const notice = options.notice ?? null;

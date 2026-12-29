@@ -267,6 +267,27 @@ test('pages: router list and detail escape untrusted names, charts render, range
   }
 });
 
+test('pages: DNS history follows the selected range capped by plan', async () => {
+  const app = await startApp();
+  try {
+    const router = await pairedRouter(app, 'owner@example.com');
+    const at = app.now - 5 * 86400;
+    app.ctx.db.prepare(`INSERT INTO snapshots (router_id, id, since, at, domains, total, dropped)
+      VALUES (?, '00000000-0000-4000-8000-000000000001', ?, ?, '{"example.com":7}', 7, 0)`)
+      .run(router.id, at, at);
+    const day = await app.api.get(`/routers/${router.id}?range=24h`);
+    assert.match(day.text, /Last 1 days: 0 queries/);
+    const week = await app.api.get(`/routers/${router.id}?range=7d`);
+    assert.match(week.text, /Last 7 days: 7 queries/);
+    const month = await app.api.get(`/routers/${router.id}?range=30d`);
+    assert.match(month.text, /Last 30 days: 7 queries/);
+    const year = await app.api.get(`/routers/${router.id}?range=1y`);
+    assert.match(year.text, /Last 365 days: 7 queries/);
+  } finally {
+    await app.close();
+  }
+});
+
 test('pages: hourly throughput is converted from bytes per hour to Mbps once', async () => {
   const app = await startApp();
   try {
