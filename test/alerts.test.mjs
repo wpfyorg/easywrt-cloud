@@ -171,6 +171,27 @@ test('alerts: sustained CPU, memory, and temperature need ten minutes over the l
   }
 });
 
+test('alerts: unsent events older than 24 hours are dropped so newer ones are sent', async () => {
+  const app = await startApp();
+  try {
+    const router = await pairedRouter(app, 'owner@example.com');
+    const db = app.ctx.db;
+    db.prepare("INSERT INTO alert_events (router_id, kind, at, detail, sent) VALUES (?, 'offline', ?, 'old', 0)")
+      .run(router.id, app.now - 25 * 3600);
+    db.prepare("INSERT INTO alert_events (router_id, kind, at, detail, sent) VALUES (?, 'offline', ?, 'new', 0)")
+      .run(router.id, app.now - 60);
+    resetSent(app);
+    await deliverPendingAlerts(app.ctx, app.now);
+    const rows = db.prepare('SELECT detail, sent FROM alert_events ORDER BY id').all();
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].detail, 'new');
+    assert.equal(rows[0].sent, 1);
+    assert.equal(app.sent.mail.length, 1);
+  } finally {
+    await app.close();
+  }
+});
+
 test('alerts: sustained alerts tolerate jittered sample timestamps', async () => {
   const app = await startApp();
   try {

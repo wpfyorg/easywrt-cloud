@@ -37,6 +37,7 @@ export function queueAlert(ctx, router, kind, detail, now) {
 
 export async function deliverPendingAlerts(ctx, now) {
   const db = ctx.db;
+  run(db, 'DELETE FROM alert_events WHERE sent = 0 AND at < ?', now - 24 * HOUR);
   const events = all(db, 'SELECT * FROM alert_events WHERE sent = 0 ORDER BY at, id LIMIT 50');
   for (const event of events) {
     const router = get(db, 'SELECT * FROM routers WHERE id = ?', event.router_id);
