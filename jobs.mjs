@@ -22,9 +22,9 @@ export function hourlyTick(ctx, now = ctx.now()) {
       SELECT router_id, (at / 3600) * 3600, avg(cpu), max(cpu), max(mem), max(temp),
         coalesce(sum(rx_bps * 60), 0), coalesce(sum(tx_bps * 60), 0), max(clients),
         avg(latency_ms), avg(loss), sum(CASE WHEN wan_up = 0 THEN 1 ELSE 0 END)
-      FROM samples WHERE at < ? AND at >= ?
+      FROM samples WHERE at < ?
       GROUP BY router_id, (at / 3600) * 3600
-      ON CONFLICT(router_id, hour) DO NOTHING`, hourStart, now - 7 * DAY);
+      ON CONFLICT(router_id, hour) DO NOTHING`, hourStart);
     run(db, 'DELETE FROM samples WHERE at < ?', now - 7 * DAY);
   });
 }

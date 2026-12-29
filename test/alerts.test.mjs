@@ -364,6 +364,25 @@ test('jobs: hourly rollup aggregates complete hours once and prunes old raw samp
   }
 });
 
+test('jobs: hourly rollup rolls up stale raw samples before pruning them', async () => {
+  const app = await startApp();
+  try {
+    const router = await pairedRouter(app, 'owner@example.com');
+    const oldHour = Math.floor((app.now - 10 * 86400) / 3600) * 3600;
+    app.ctx.db.prepare(`INSERT INTO samples
+        (router_id, at, cpu, mem, temp, rx_bps, tx_bps, clients, latency_ms, loss, wan_up)
+      VALUES (?, ?, 50, 40, 30, 100, 50, 1, 10, 0, 1)`).run(router.id, oldHour + 60);
+    hourlyTick(app.ctx, app.now);
+    const rows = app.ctx.db.prepare('SELECT hour, cpu_avg FROM samples_hourly WHERE router_id = ?').all(router.id);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].hour, oldHour);
+    assert.equal(rows[0].cpu_avg, 50);
+    assert.equal(app.ctx.db.prepare('SELECT count(*) AS n FROM samples').get().n, 0);
+  } finally {
+    await app.close();
+  }
+});
+
 test('jobs: daily retention trims Free data, keeps Premium during the 14-day grace, and purges deleted accounts', async () => {
   const app = await startApp();
   try {
