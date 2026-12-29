@@ -267,6 +267,7 @@ export function makeMail({ resendKey, mailFrom }) {
       if (!resendKey || !mailFrom) throw new Error('Mail is not configured');
       const response = await fetch('https://api.resend.com/emails', {
         method: 'POST',
+        signal: AbortSignal.timeout(10000),
         headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ from: mailFrom, to: [to], subject, text: body }),
       });
@@ -281,6 +282,7 @@ export function makeTelegram({ token }) {
       if (!token) throw new Error('Telegram is not configured');
       const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
         method: 'POST',
+        signal: AbortSignal.timeout(10000),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ chat_id: chatId, text: body, disable_web_page_preview: true }),
       });
@@ -294,6 +296,7 @@ export function makeDiscord() {
     async send(url, body) {
       const response = await fetch(url, {
         method: 'POST',
+        signal: AbortSignal.timeout(10000),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content: body, allowed_mentions: { parse: [] } }),
       });
@@ -312,6 +315,7 @@ export function makeDodo({ apiKey }) {
       if (!apiKey) throw new Error('Dodo is not configured');
       const response = await fetch(`${base}/checkouts`, {
         method: 'POST',
+        signal: AbortSignal.timeout(10000),
         headers: headers(),
         body: JSON.stringify({
           product_cart: [{ product_id: productId, quantity: 1 }],
@@ -329,6 +333,7 @@ export function makeDodo({ apiKey }) {
       if (!apiKey || !customerId) return null;
       const response = await fetch(`${base}/customers/${encodeURIComponent(customerId)}/customer-portal`, {
         method: 'POST',
+        signal: AbortSignal.timeout(10000),
         headers: headers(),
       });
       if (!response.ok) return null;
