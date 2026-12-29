@@ -104,6 +104,38 @@ test('rejects unapproved, expired, and malformed pairing codes and tokens', asyn
   }
 });
 
+test('pairing: unpolled approvals count toward the limit and poll re-checks it', async () => {
+  const app = await startApp();
+  try {
+    await signIn(app, 'owner@example.com');
+    const user = app.ctx.db.prepare('SELECT * FROM users WHERE email = ?').get('owner@example.com');
+    app.ctx.db.prepare('UPDATE users SET trial_end = ? WHERE id = ?').run(app.now - 1, user.id);
+
+    const first = await pairRouter(app, null);
+    const approveFirst = await app.api.postForm('/pair', { code: first.code });
+    assert.equal(approveFirst.status, 303);
+    // The approved but unpolled pairing already uses the one free router slot.
+    const second = await pairRouter(app, null);
+    const approveSecond = await app.api.postForm('/pair', { code: second.code });
+    assert.equal(approveSecond.status, 400);
+    assert.match(approveSecond.text, /Your plan includes 1 router/);
+
+    const polled = await pollPair(app, first.poll);
+    assert.equal(polled.status, 200);
+    assert.equal(polled.data.status, 'ok');
+
+    // A pairing that slips through approval is refused and removed when polled.
+    const raced = await pairRouter(app, null);
+    app.ctx.db.prepare('UPDATE pairings SET user_id = ? WHERE code = ?').run(user.id, raced.code);
+    const refused = await pollPair(app, raced.poll);
+    assert.equal(refused.status, 403);
+    assert.equal(app.ctx.db.prepare('SELECT count(*) AS n FROM pairings WHERE code = ?').get(raced.code).n, 0);
+    assert.equal(app.ctx.db.prepare('SELECT count(*) AS n FROM routers').get().n, 1);
+  } finally {
+    await app.close();
+  }
+});
+
 test('router token is not stored in plaintext and pairing enforces the router limit', async () => {
   const app = await startApp();
   try {

@@ -317,11 +317,11 @@ async function handlePairPost(ctx, req, res, url) {
     if (pairing.user_id) return { error: 'This code has already been approved.' };
     const limits = limitsFor(isPremium(ctx, user, now));
     const count = get(db, 'SELECT count(*) AS n FROM routers WHERE user_id = ?', user.id).n;
-    if (count >= limits.routers) {
+    const pending = get(db, 'SELECT count(*) AS n FROM pairings WHERE user_id = ? AND expires > ?', user.id, now).n;
+    if (count + pending >= limits.routers) {
       return { error: `Your plan includes ${limits.routers} router${limits.routers === 1 ? '' : 's'}. Disconnect one or upgrade to add more.` };
     }
     run(db, 'UPDATE pairings SET user_id = ? WHERE code = ? AND user_id IS NULL', user.id, requested);
-    if (!user.trial_end) run(db, 'UPDATE users SET trial_end = ? WHERE id = ?', now + 14 * DAY, user.id);
     return { ok: true };
   });
   if (result.error) {

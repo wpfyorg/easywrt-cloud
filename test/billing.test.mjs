@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
-import { startApp, pairedRouter, pairRouter, signIn, checkin, resetSent } from './helpers.mjs';
+import { startApp, pairedRouter, pairRouter, pollPair, signIn, checkin, resetSent } from './helpers.mjs';
 import { verifyDodoSignature, isPremium, getSubscription, LIFETIME_CAP } from '../billing.mjs';
 import { dailyTick } from '../jobs.mjs';
 
@@ -45,7 +45,12 @@ test('trial: starts on first pairing approval, lasts 14 days, and unlocks Premiu
     await signIn(app, 'owner@example.com');
     let user = userOf(app);
     assert.equal(user.trial_end, null, 'starting a pairing does not start the trial');
-    await app.api.postForm('/pair', { code: started.code });
+    const approved = await app.api.postForm('/pair', { code: started.code });
+    assert.equal(approved.status, 303);
+    user = userOf(app);
+    assert.equal(user.trial_end, null, 'approval does not start the trial');
+    const polled = await pollPair(app, started.poll);
+    assert.equal(polled.status, 200);
     user = userOf(app);
     assert.equal(user.trial_end, app.now + 14 * 86400);
     assert.equal(isPremium(app.ctx, user, app.now), true);

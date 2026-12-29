@@ -94,6 +94,14 @@ async function pairPoll(ctx, req, res) {
     return fail(res, 403);
   }
   const result = tx(db, () => {
+    const limits = limitsFor(isPremium(ctx, user, now));
+    const routers = get(db, 'SELECT count(*) AS n FROM routers WHERE user_id = ?', user.id).n;
+    const pending = get(db, 'SELECT count(*) AS n FROM pairings WHERE user_id = ? AND expires > ? AND code != ?',
+      user.id, now, pairing.code).n;
+    if (routers + pending >= limits.routers) {
+      run(db, 'DELETE FROM pairings WHERE code = ?', pairing.code);
+      return { error: true };
+    }
     // The poll secret becomes the router token; only its SHA-256 (poll_hash) is stored.
     const info = run(db, 'INSERT INTO routers (user_id, token_hash, name, model, version, created) VALUES (?, ?, NULL, ?, NULL, ?)',
       user.id, pairing.poll_hash, pairing.model, now);
@@ -101,6 +109,7 @@ async function pairPoll(ctx, req, res) {
     run(db, 'DELETE FROM pairings WHERE code = ?', pairing.code);
     return { status: 'ok', token: poll, router_id: Number(info.lastInsertRowid) };
   });
+  if (result.error) return fail(res, 403);
   return sendJson(res, 200, result);
 }
 
