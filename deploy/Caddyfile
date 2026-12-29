@@ -1,0 +1,12 @@
+easywrt.bricksgenius.com {
+	encode zstd gzip
+
+	# Node logs method, path, status and duration only. Caddy's access log would
+	# also record query strings (magic-link tokens), so keep it off.
+	log off
+
+	reverse_proxy 127.0.0.1:3000 {
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+}

@@ -1,0 +1,24 @@
+[Unit]
+Description=EasyWRT Cloud
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=easywrt-cloud
+Group=easywrt-cloud
+WorkingDirectory=/opt/easywrt-cloud
+EnvironmentFile=/etc/easywrt-cloud/env
+Environment=DATA_DIR=/var/lib/easywrt-cloud
+ExecStart=/usr/bin/node /opt/easywrt-cloud/server.mjs
+Restart=on-failure
+RestartSec=3
+StateDirectory=easywrt-cloud
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

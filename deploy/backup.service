@@ -1,0 +1,8 @@
+[Unit]
+Description=EasyWRT Cloud backup to R2
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/easywrt-cloud/deploy/backup.sh
