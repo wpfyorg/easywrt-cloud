@@ -84,6 +84,7 @@ test('rejects unapproved, expired, and malformed pairing codes and tokens', asyn
     const started = await pairRouter(app, null, { model: 'Test' });
     const badPage = await app.api.get('/pair?code=ZZZZ-ZZZZ');
     assert.match(badPage.text, /expired or not valid/);
+    assert.doesNotMatch(badPage.text, /Approve<\/button>/);
 
     app.advance(10 * 60 + 1);
     const approve = await app.api.postForm('/pair', { code: started.code });

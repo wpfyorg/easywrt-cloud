@@ -92,12 +92,12 @@ ${invalid ? `<p class="error" role="alert">${esc(invalid)}</p>` : ''}
   } else if (code) {
     body = `<h1>Approve router</h1>
 ${notices(notice, error)}
-${invalid ? `<p class="error" role="alert">${esc(invalid)}</p>` : ''}
-<p>Check that this code matches the one on your router.</p>
+${invalid ? `<p class="error" role="alert">${esc(invalid)}</p>`
+    : `<p>Check that this code matches the one on your router.</p>
 <p class="pair-code">${esc(code)}</p>
 <form method="post" action="${esc(action)}" class="stack narrow">
   <button type="submit">Approve</button>
-</form>`;
+</form>`}`;
   } else {
     body = `<h1>Pair a router</h1>
 ${notices(notice, error)}
