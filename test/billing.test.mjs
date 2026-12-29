@@ -104,6 +104,23 @@ test('checkout: redirects to Dodo checkout, rejects unknown or unconfigured plan
   }
 });
 
+test('checkout: a lifetime account cannot start another checkout', async () => {
+  const app = await startApp({ products: { monthly: 'p_m', yearly: 'p_y', lifetime: 'p_l' } });
+  try {
+    await pairedRouter(app, 'owner@example.com');
+    const user = userOf(app);
+    app.ctx.db.prepare("INSERT INTO subscriptions (user_id, plan, status, updated) VALUES (?, 'lifetime', 'active', ?)")
+      .run(user.id, app.now);
+    resetSent(app);
+    const res = await app.api.postForm('/billing', { plan: 'monthly' });
+    assert.equal(res.status, 409);
+    assert.match(res.text, /lifetime access/);
+    assert.equal(app.sent.dodo.length, 0);
+  } finally {
+    await app.close();
+  }
+});
+
 test('checkout: reports missing product configuration without calling Dodo', async () => {
   const app = await startApp({ products: { monthly: null, yearly: null, lifetime: null } });
   try {
@@ -224,6 +241,30 @@ test('webhook: rejects bad signatures, accepts valid subscription and lifetime e
     assert.equal(isPremium(app.ctx, user, app.now + 20 * 365 * 86400), true);
     await deliver(app, { type: 'subscription.cancelled', data: { subscription_id: 'sub_1', metadata: { user_id: String(user.id) } } }, { id: 'msg_5' });
     assert.equal(getSubscription(app.ctx.db, user.id).plan, 'lifetime');
+  } finally {
+    await app.close();
+  }
+});
+
+test('webhook: repeated failed payments do not move the past_due grace anchor', async () => {
+  const app = await startApp({ env: { DODO_WEBHOOK_SECRET: SECRET } });
+  try {
+    await pairedRouter(app, 'owner@example.com');
+    const user = userOf(app);
+    setTrialPast(app, user.id);
+    await deliver(app, {
+      type: 'subscription.active',
+      data: { id: 'sub_r', customer_id: 'cus_r', metadata: { user_id: String(user.id) } },
+    });
+    await deliver(app, { type: 'payment.failed', data: { subscription_id: 'sub_r' } }, { id: 'msg_r1' });
+    const first = getSubscription(app.ctx.db, user.id);
+    assert.equal(first.status, 'past_due');
+    assert.equal(first.updated, app.now);
+    app.advance(10 * 86400);
+    await deliver(app, { type: 'subscription.on_hold', data: { subscription_id: 'sub_r' } }, { id: 'msg_r2' });
+    const later = getSubscription(app.ctx.db, user.id);
+    assert.equal(later.status, 'past_due');
+    assert.equal(later.updated, first.updated);
   } finally {
     await app.close();
   }

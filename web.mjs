@@ -33,6 +33,7 @@ const ERR = {
   bad_name: 'Enter a router name.',
   bad_discord: 'Enter a Discord webhook URL from discord.com.',
   discord_failed: 'Discord did not accept the test message. Check the webhook URL.',
+  discord_limit: 'Too many Discord tests. Try again in an hour.',
 };
 
 const COLORS = ['#0b6b53', '#a15c07', '#3b5f9e'];
@@ -432,6 +433,7 @@ async function handleAlertsPost(ctx, req, res, user, path) {
     return redirect(res, '/alerts?msg=telegram');
   }
   if (path === '/alerts/discord') {
+    if (!allow(ctx, `discord:${user.id}`, 10, HOUR)) return redirect(res, '/alerts?err=discord_limit');
     const form = await formBody(req);
     const raw = clampStr(String(form.get('url') || ''), 300);
     let valid = false;
@@ -684,6 +686,10 @@ export async function handleWeb(ctx, req, res, url) {
       });
     }
     if (method === 'POST') {
+      const sub = getSubscription(db, pageUser.id);
+      if (sub?.plan === 'lifetime' && sub.status === 'active') {
+        return renderBilling(ctx, res, pageUser, { error: 'You have lifetime access. No further payments.' }, 409);
+      }
       const form = await formBody(req);
       try {
         const target = await createCheckoutUrl(ctx, pageUser, String(form.get('plan') || ''));

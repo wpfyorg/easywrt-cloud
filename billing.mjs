@@ -207,7 +207,7 @@ export async function applyDodoEvent(ctx, event, now) {
       saveSubscription(db, userId, {
         plan: row.plan, status: 'past_due', period_end: row.period_end,
         dodo_customer: customerId || row.dodo_customer, dodo_subscription: subscriptionId || row.dodo_subscription,
-      }, now);
+      }, row.status === 'past_due' ? row.updated : now);
     }
     try {
       await ctx.mail.send({

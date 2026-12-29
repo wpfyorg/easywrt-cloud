@@ -171,6 +171,24 @@ test('alerts: sustained CPU, memory, and temperature need ten minutes over the l
   }
 });
 
+test('alerts: Discord webhook tests are rate limited per account', async () => {
+  const app = await startApp();
+  try {
+    await pairedRouter(app, 'owner@example.com');
+    resetSent(app);
+    for (let i = 0; i < 10; i++) {
+      const res = await app.api.postForm('/alerts/discord', { url: 'https://discord.com/api/webhooks/123/abc' });
+      assert.match(res.headers.get('location'), /msg=discord/);
+    }
+    assert.equal(app.sent.discord.length, 10);
+    const blocked = await app.api.postForm('/alerts/discord', { url: 'https://discord.com/api/webhooks/123/abc' });
+    assert.match(blocked.headers.get('location'), /err=discord_limit/);
+    assert.equal(app.sent.discord.length, 10);
+  } finally {
+    await app.close();
+  }
+});
+
 test('alerts: unsent events older than 24 hours are dropped so newer ones are sent', async () => {
   const app = await startApp();
   try {
