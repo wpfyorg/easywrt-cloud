@@ -115,11 +115,14 @@ export function checkBackupMissing(ctx, now) {
   const db = ctx.db;
   const routers = all(db, `SELECT r.*,
       (SELECT count(*) FROM backups b WHERE b.router_id = r.id) AS backup_total,
-      (SELECT count(*) FROM backups b WHERE b.router_id = r.id AND b.at >= ?) AS backup_recent
+      (SELECT count(*) FROM backups b WHERE b.router_id = r.id AND b.at >= ?) AS backup_recent,
+      (SELECT max(b.at) FROM backups b WHERE b.router_id = r.id) AS backup_last
     FROM routers r WHERE r.last_seen > ?`, now - 48 * HOUR, now - 5 * MINUTE);
   for (const router of routers) {
     if (router.backup_total > 0 && router.backup_recent === 0) {
-      queueAlert(ctx, router, 'backup_missing', 'No backup in the last 48 hours.', now);
+      const alerted = get(db, `SELECT id FROM alert_events
+        WHERE router_id = ? AND kind = 'backup_missing' AND at > ?`, router.id, router.backup_last);
+      if (!alerted) queueAlert(ctx, router, 'backup_missing', 'No backup in the last 48 hours.', now);
     }
   }
 }

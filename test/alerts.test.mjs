@@ -192,6 +192,34 @@ test('alerts: unsent events older than 24 hours are dropped so newer ones are se
   }
 });
 
+test('alerts: backup missing fires once until a new backup arrives', async () => {
+  const app = await startApp();
+  try {
+    const router = await pairedRouter(app, 'owner@example.com');
+    await checkin(app, router.token);
+    await app.api.putBinary('/v1/backups', Buffer.from('one'), router.token);
+    app.advance(49 * 3600);
+    await checkin(app, router.token);
+    await minuteTick(app.ctx, app.now);
+    assert.equal(events(app, 'backup_missing').length, 1);
+
+    // An hour later the same stale backup does not alert again.
+    app.advance(3600);
+    await checkin(app, router.token);
+    await minuteTick(app.ctx, app.now);
+    assert.equal(events(app, 'backup_missing').length, 1);
+
+    // A successful backup resets the alert; missing it for 48 hours alerts again.
+    await app.api.putBinary('/v1/backups', Buffer.from('two'), router.token);
+    app.advance(49 * 3600);
+    await checkin(app, router.token);
+    await minuteTick(app.ctx, app.now);
+    assert.equal(events(app, 'backup_missing').length, 2);
+  } finally {
+    await app.close();
+  }
+});
+
 test('alerts: sustained alerts tolerate jittered sample timestamps', async () => {
   const app = await startApp();
   try {
