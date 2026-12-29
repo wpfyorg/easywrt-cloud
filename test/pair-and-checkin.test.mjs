@@ -90,6 +90,7 @@ test('rejects unapproved, expired, and malformed pairing codes and tokens', asyn
     const approve = await app.api.postForm('/pair', { code: started.code });
     assert.equal(approve.status, 400);
     assert.match(approve.text, /expired or not valid/);
+    assert.doesNotMatch(approve.text, />Approve</);
     const polled = await pollPair(app, started.poll);
     assert.equal(polled.status, 404);
     assert.deepEqual(polled.data, { status: 'expired' });

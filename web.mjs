@@ -313,9 +313,9 @@ async function handlePairPost(ctx, req, res, url) {
   const result = tx(db, () => {
     const pairing = get(db, 'SELECT * FROM pairings WHERE code = ?', requested);
     if (!pairing || pairing.expires <= now) {
-      return { error: 'This code is expired or not valid. Start pairing again on your router.' };
+      return { invalid: 'This code is expired or not valid. Start pairing again on your router.' };
     }
-    if (pairing.user_id) return { error: 'This code has already been approved.' };
+    if (pairing.user_id) return { invalid: 'This code has already been approved.' };
     const limits = limitsFor(isPremium(ctx, user, now));
     const count = get(db, 'SELECT count(*) AS n FROM routers WHERE user_id = ?', user.id).n;
     const pending = get(db, 'SELECT count(*) AS n FROM pairings WHERE user_id = ? AND expires > ?', user.id, now).n;
@@ -325,8 +325,8 @@ async function handlePairPost(ctx, req, res, url) {
     run(db, 'UPDATE pairings SET user_id = ? WHERE code = ? AND user_id IS NULL', user.id, requested);
     return { ok: true };
   });
-  if (result.error) {
-    return sendHtml(res, 400, pages.pagePair({ user, code: requested, error: result.error }));
+  if (result.error || result.invalid) {
+    return sendHtml(res, 400, pages.pagePair({ user, code: requested, error: result.error, invalid: result.invalid }));
   }
   return redirect(res, '/routers?msg=paired');
 }
