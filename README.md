@@ -90,7 +90,7 @@ The hosted instance runs as one small VM (Oracle Cloud Always Free) and stores i
    ```
    `backup.sh` writes a consistent copy with `sqlite3 .backup`, packs it with the uploaded backups, uploads to `R2_REMOTE` (default `r2:easywrt-cloud-backups`), and deletes archives older than 30 days. Adjust `R2_REMOTE`, `DATA_DIR` or `KEEP_DAYS` in the unit if needed.
 
-To restore: download the newest archive from R2, stop `easywrt-cloud`, extract `cloud.db` and `backups/` into `/var/lib/easywrt-cloud` with owner `easywrt-cloud`, then start the service.
+To restore: download the newest archive from R2 and stop `easywrt-cloud`. With the service stopped, remove `cloud.db-wal` and `cloud.db-shm` from `/var/lib/easywrt-cloud` before replacing `cloud.db`, extract `cloud.db` and `backups/` into `/var/lib/easywrt-cloud` with owner `easywrt-cloud`, then start the service.
 
 Before going live, confirm the Dodo webhook signature scheme, your Resend DNS records, and your Telegram bot settings. These were not verified against the live services during development.
 
