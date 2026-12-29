@@ -45,7 +45,16 @@
     for (var i = 0; i < values.length; i++) {
       var v = values[i];
       if (typeof v !== 'number' || !Number.isFinite(v)) { open = false; continue; }
-      d += (open ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1);
+      var px = x(i).toFixed(1);
+      var py = y(v).toFixed(1);
+      if (!open) {
+        d += 'M' + px + ' ' + py;
+        var before = i > 0 && typeof values[i - 1] === 'number' && Number.isFinite(values[i - 1]);
+        var after = i + 1 < values.length && typeof values[i + 1] === 'number' && Number.isFinite(values[i + 1]);
+        if (!before && !after) d += 'L' + px + ' ' + py;
+      } else {
+        d += 'L' + px + ' ' + py;
+      }
       open = true;
     }
     return d;
