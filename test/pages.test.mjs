@@ -267,6 +267,27 @@ test('pages: router list and detail escape untrusted names, charts render, range
   }
 });
 
+test('pages: hourly throughput is converted from bytes per hour to Mbps once', async () => {
+  const app = await startApp();
+  try {
+    const router = await pairedRouter(app, 'owner@example.com');
+    const hour = Math.floor(app.now / 3600) * 3600;
+    // 45,000,000 bytes per hour = 100,000 bits per second = 0.1 Mbps.
+    app.ctx.db.prepare('INSERT INTO samples_hourly (router_id, hour, rx_bytes, tx_bytes) VALUES (?, ?, ?, ?)')
+      .run(router.id, hour, 45000000, 4500000);
+    const detail = await app.api.get(`/routers/${router.id}?range=7d`);
+    assert.equal(detail.status, 200);
+    const charts = [...detail.text.matchAll(/data-chart="([^"]+)"/g)]
+      .map(match => JSON.parse(match[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&')));
+    const throughput = charts.find(chart => chart.title === 'Throughput, last 7 days');
+    assert.ok(throughput, 'throughput chart present');
+    assert.equal(throughput.series[0].values[0], 0.1);
+    assert.equal(throughput.series[1].values[0], 0.01);
+  } finally {
+    await app.close();
+  }
+});
+
 test('pages: another account cannot see, rename, act on or delete your router', async () => {
   const app = await startApp();
   try {

@@ -178,8 +178,8 @@ function buildCharts(db, routerId, range, label, days, now) {
     FROM samples_hourly WHERE router_id = ? AND hour >= ? ORDER BY hour`,
   routerId, now - days * DAY).map(row => ({
     ...row,
-    rx_bps: row.rx_bytes === null ? null : row.rx_bytes * 8 / 3600,
-    tx_bps: row.tx_bytes === null ? null : row.tx_bytes * 8 / 3600,
+    rx_bps: row.rx_bytes === null ? null : row.rx_bytes / 3600,
+    tx_bps: row.tx_bytes === null ? null : row.tx_bytes / 3600,
   }));
   return throughputCharts(label, rows);
 }
