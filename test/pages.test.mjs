@@ -24,6 +24,7 @@ test('security: headers, auth redirects, CSRF origin, 404, privacy and terms', a
     assert.match(csp, /default-src 'self'/);
     assert.match(csp, /script-src 'self'/);
     assert.match(csp, /frame-ancestors 'none'/);
+    assert.match(csp, /form-action 'self' https:\/\/checkout\.dodopayments\.com https:\/\/test\.checkout\.dodopayments\.com/);
     assert.equal(login.headers.get('cache-control'), 'no-store');
     assert.doesNotMatch(login.text, /<script(?![^>]*\ssrc=)/, 'no inline scripts');
     assert.doesNotMatch(login.text, /\son[a-z]+=/i, 'no inline event handlers');

@@ -37,7 +37,7 @@ async function handle(ctx, req, res) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Content-Security-Policy',
-    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; form-action 'self' https://checkout.dodopayments.com https://test.checkout.dodopayments.com; base-uri 'none'; frame-ancestors 'none'");
   try {
     if (url.pathname.startsWith('/v1/')) {
       await handleApi(ctx, req, res, url);
