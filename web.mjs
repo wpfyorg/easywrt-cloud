@@ -303,6 +303,10 @@ async function handlePairPost(ctx, req, res, url) {
   const formCode = clampStr(String((await formBody(req)).get('code') || ''), 16)?.toUpperCase() || null;
   const requested = code || formCode;
   if (!requested) return redirect(res, '/pair');
+  // An approved guessed code would hand someone else's router to this account.
+  if (!allow(ctx, `pair-approve:${user.id}`, 20, HOUR)) {
+    return sendHtml(res, 429, pages.pagePair({ user, code: requested, error: 'Too many attempts. Try again in an hour.' }));
+  }
   const db = ctx.db;
   const now = ctx.now();
   const result = tx(db, () => {
