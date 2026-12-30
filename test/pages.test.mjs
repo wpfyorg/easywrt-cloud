@@ -36,8 +36,13 @@ test('security: headers, auth redirects, CSRF origin, 404, privacy and terms', a
       assert.equal(res.headers.get('location'), `/login?next=${next}`);
     }
     const root = await app.api.get('/');
-    assert.equal(root.status, 303);
-    assert.equal(root.headers.get('location'), '/login');
+    assert.equal(root.status, 200);
+    assert.match(root.text, /EasyWRT Cloud/);
+    assert.match(root.text, /href="\/login"/);
+    assert.match(root.text, /\$2 \/ month/);
+    assert.match(root.text, /14-day Premium trial/);
+    assert.match(root.text, /https:\/\/github\.com\/wpfyorg\/easywrt-cloud/);
+    assert.match(root.text, /Oracle US East \(Ashburn\)/);
 
     // POST without a same-origin Origin header is rejected before any handler runs.
     const noOrigin = await app.api.request('POST', '/login', { form: { email: 'a@example.com' } });
@@ -420,7 +425,45 @@ test('logs contain only method, path, status and duration', async () => {
   }
 });
 
-test('pairing page: signed-out visitor sees the code and signs in through it', async () => {
+test('home page renders for signed-out visitors and redirects signed-in users to /routers', async () => {
+  const app = await startApp();
+  try {
+    const home = await app.api.get('/');
+    assert.equal(home.status, 200);
+    assert.match(home.text, /Create account/);
+    assert.match(home.text, /DNS and health history/);
+    assert.match(home.text, /Encrypted configuration backups/);
+    assert.match(home.text, /Settings → Log Storage → Cloud → EasyWRT Cloud/);
+    assert.match(home.text, /href="\/privacy"/);
+    assert.match(home.text, /href="\/terms"/);
+    await signIn(app, 'owner@example.com');
+    const signedIn = await app.api.get('/');
+    assert.equal(signedIn.status, 303);
+    assert.equal(signedIn.headers.get('location'), '/routers');
+  } finally {
+    await app.close();
+  }
+});
+
+test('external next values are rejected', async () => {
+  const app = await startApp();
+  try {
+    for (const next of ['//evil.com', 'https://evil.com', '//evil.com/pair']) {
+      const c = client(app.base);
+      const res = await c.postForm('/login', { email: `u${Math.random().toString(36).slice(2)}@example.com`, next });
+      assert.equal(res.status, 200);
+      const link = /(http:\/\/\S+)/.exec(app.sent.mail.at(-1).text)[1];
+      const url = new URL(link);
+      const verified = await c.get(url.pathname + url.search);
+      assert.equal(verified.status, 303);
+      assert.equal(verified.headers.get('location'), '/routers', next);
+    }
+  } finally {
+    await app.close();
+  }
+});
+
+test('pairing flow: signed-out visitor signs in, approves and the router gets a token', async () => {
   const app = await startApp();
   try {
     const start = await pairRouter(app, null);
@@ -428,10 +471,13 @@ test('pairing page: signed-out visitor sees the code and signs in through it', a
     const page = await c.get(`/pair?code=${start.code}`);
     assert.equal(page.status, 200);
     assert.match(page.text, new RegExp(start.code));
-    assert.match(page.text, /Sign in to approve this router/);
+    assert.match(page.text, /Sign in or create an account to connect your router/);
     assert.match(page.text, new RegExp(`name="next" value="/pair\\?code=${start.code}"`));
     const before = app.sent.mail.length;
-    assert.equal((await c.postForm('/login', { email: 'new@example.com', next: `/pair?code=${start.code}` })).status, 200);
+    const sent = await c.postForm('/login', { email: 'new@example.com', next: `/pair?code=${start.code}` });
+    assert.equal(sent.status, 200);
+    assert.match(sent.text, /Check your email for a sign-in link/);
+    assert.match(sent.text, /close this tab or keep it open/);
     const link = /(http:\/\/\S+)/.exec(app.sent.mail[before].text)[1];
     const url = new URL(link);
     const verified = await c.get(url.pathname + url.search);
@@ -440,6 +486,23 @@ test('pairing page: signed-out visitor sees the code and signs in through it', a
     const approve = await c.get(`/pair?code=${start.code}`);
     assert.match(approve.text, /Approve router/);
     assert.match(approve.text, new RegExp(`action="/pair\\?code=${start.code}"`));
+    const approved = await c.postForm(`/pair?code=${start.code}`, {});
+    assert.equal(approved.status, 303);
+    assert.equal(approved.headers.get('location'), '/routers?msg=paired');
+    const polled = await app.api.postJson('/v1/pair/poll', { poll: start.poll });
+    assert.equal(polled.status, 200);
+    assert.equal(polled.data.status, 'ok');
+    assert.match(polled.data.token, /^[0-9a-f]{64}$/);
+
+    // Signed-out POST /pair keeps the code through login.
+    const c2 = client(app.base);
+    const second = await pairRouter(app, null);
+    const lost = await c2.postForm(`/pair?code=${second.code}`, {});
+    assert.equal(lost.status, 303);
+    assert.equal(lost.headers.get('location'), `/login?next=${encodeURIComponent(`/pair?code=${second.code}`)}`);
+    const loginPage = await c2.get(lost.headers.get('location'));
+    assert.match(loginPage.text, new RegExp(second.code));
+    assert.match(loginPage.text, /Sign in or create an account to connect your router/);
 
     const bogus = await app.api.get('/pair?code=NOPE-NOPE');
     assert.equal(bogus.status, 200);

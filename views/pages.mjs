@@ -23,7 +23,7 @@ export function layout({ title, user, current = '', body }) {
       ${[['routers', '/routers', 'Routers'], ['alerts', '/alerts', 'Alerts'], ['billing', '/billing', 'Billing'], ['account', '/account', 'Account']]
     .map(([key, href, label]) => `<a href="${href}"${current === key ? ' aria-current="page"' : ''}>${label}</a>`).join('')}
       <form method="post" action="/logout" class="inline"><button type="submit" class="link">Sign out</button></form>
-    </nav>` : '';
+    </nav>` : `<nav aria-label="Main"><a href="/login">Sign in</a></nav>`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -34,7 +34,7 @@ export function layout({ title, user, current = '', body }) {
 </head>
 <body>
 <header class="site-header"><div class="wrap bar">
-  <a class="brand" href="${user ? '/routers' : '/login'}">EasyWRT Cloud</a>
+  <a class="brand" href="/">EasyWRT Cloud</a>
   ${nav}
 </div></header>
 <main class="wrap">
@@ -43,7 +43,7 @@ ${body}
 <footer class="site-footer"><div class="wrap">
   <a href="/privacy">Privacy</a>
   <a href="/terms">Terms</a>
-  <a href="https://github.com/wpfyorg/easywrt-cloud#self-hosting">Self-hosting</a>
+  <a href="https://github.com/wpfyorg/easywrt-cloud">Source</a>
 </div></footer>
 <script src="/public/chart.js" defer></script>
 </body>
@@ -54,19 +54,63 @@ function notices(notice, error) {
   return `${notice ? `<p class="notice" role="status">${esc(notice)}</p>` : ''}${error ? `<p class="error" role="alert">${esc(error)}</p>` : ''}`;
 }
 
-export function pageLogin({ next, sent, seq, notice, error }) {
+export function pageLogin({ next, sent, seq, notice, error, pairCode }) {
   const nextField = next ? `<input type="hidden" name="next" value="${esc(next)}">` : '';
-  const body = `<h1>Sign in</h1>
+  let code = pairCode || null;
+  if (!code && typeof next === 'string' && next.startsWith('/pair?code=')) {
+    try { code = decodeURIComponent(next.slice('/pair?code='.length)); } catch { code = null; }
+  }
+  const pair = code ? `<p>Sign in or create an account to connect your router.</p>
+<p class="pair-code">${esc(code)}</p>` : '';
+  const body = `<h1>Sign in or create an account</h1>
 ${notices(notice, error)}
-${sent ? '<p class="notice" role="status">Check your email for a sign-in link. It works once and expires in 15 minutes.</p>' : ''}
+${pair}
+${sent ? '<p class="notice" role="status">Check your email for a sign-in link. It works once and expires in 15 minutes. You can close this tab or keep it open.</p>' : ''}
 <form method="post" action="/login" class="stack narrow">
   <label for="email">Email</label>
   <input id="email" name="email" type="email" autocomplete="email" required maxlength="254"${seq ? ` value="${esc(seq)}"` : ''}>
   ${nextField}
   <button type="submit">Send sign-in link</button>
 </form>
-<p class="muted">No password. The link signs you in.</p>`;
-  return layout({ title: 'Sign in', body });
+<p class="muted">No password. The link signs you in, and creates an account if you are new.</p>`;
+  return layout({ title: 'Sign in or create an account', body });
+}
+
+export function pageHome({ user, plans, free, premium }) {
+  const history = limits => limits.historyDays >= 365 ? '1 year' : `${limits.historyDays} days`;
+  const body = `<h1>EasyWRT Cloud</h1>
+<p>Optional hosting for routers running EasyWRT. The router keeps working without an account.</p>
+<h2>What it does</h2>
+<ul>
+  <li>Router status and alerts by email, Telegram or Discord</li>
+  <li>DNS and health history</li>
+  <li>Encrypted configuration backups the server cannot read</li>
+  <li>Remote actions: reboot, restart Wi-Fi, run a speed test and pause AdGuard</li>
+</ul>
+<h2>Plans</h2>
+<table class="table">
+  <thead><tr><th></th><th>Free</th><th>Premium</th></tr></thead>
+  <tbody>
+    <tr><td>History</td><td>${esc(history(free))}</td><td>${esc(history(premium))}</td></tr>
+    <tr><td>Config backups</td><td>Latest ${esc(free.backups)}</td><td>${esc(premium.backups)} versions</td></tr>
+    <tr><td>Alerts</td><td>Router offline, by email</td><td>All alerts and channels</td></tr>
+    <tr><td>Remote actions</td><td>During the trial only</td><td>Yes</td></tr>
+    <tr><td>Routers</td><td>${esc(free.routers)}</td><td>${esc(premium.routers)}</td></tr>
+  </tbody>
+</table>
+<p>New accounts get a 14-day Premium trial. No card needed.</p>
+<p>${esc(plans.monthly.priceUsd)}, ${esc(plans.yearly.priceUsd)} or ${esc(plans.lifetime.priceUsd)}. In India: ${esc(plans.monthly.priceInr)}, ${esc(plans.yearly.priceInr)} or ${esc(plans.lifetime.priceInr)}.</p>
+<h2>How to connect</h2>
+<ol>
+  <li>Install EasyWRT on your router.</li>
+  <li>Open Settings → Log Storage → Cloud → EasyWRT Cloud.</li>
+  <li>Press Connect and approve the router here.</li>
+</ol>
+<h2>Open source</h2>
+<p>EasyWRT Cloud is open source under AGPL-3.0 and can be self-hosted: <a href="https://github.com/wpfyorg/easywrt-cloud">github.com/wpfyorg/easywrt-cloud</a>. The router firmware is at <a href="https://github.com/wpfyorg/EasyWRT">github.com/wpfyorg/EasyWRT</a>. Everything on the router works without an account.</p>
+<p>Data is stored in Oracle US East (Ashburn). See the <a href="/privacy">privacy policy</a> and <a href="/terms">terms of service</a>.</p>
+<p><a class="button" href="/login">Sign in</a> <a class="button" href="/login">Create account</a></p>`;
+  return layout({ title: 'Router monitoring', user, body });
 }
 
 export function pageMessage({ title, text, user }) {
@@ -82,7 +126,7 @@ export function pagePair({ user, code, next, notice, error, invalid }) {
 ${notices(notice, error)}
 ${code ? `<p class="pair-code">${esc(code)}</p>` : ''}
 ${invalid ? `<p class="error" role="alert">${esc(invalid)}</p>` : ''}
-<p>Sign in to approve this router. We email you a sign-in link.</p>
+<p>Sign in or create an account to connect your router.</p>
 <form method="post" action="/login" class="stack narrow">
   <label for="email">Email</label>
   <input id="email" name="email" type="email" autocomplete="email" required maxlength="254">

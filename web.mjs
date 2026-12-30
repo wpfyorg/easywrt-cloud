@@ -3,7 +3,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { all, get, run, tx, deleteRouter } from './db.mjs';
 import {
   isPremium, limitsFor, billingState, getSubscription, lifetimeSold, LIFETIME_CAP,
-  createCheckoutUrl, verifyDodoSignature, applyDodoEvent,
+  createCheckoutUrl, verifyDodoSignature, applyDodoEvent, PLANS,
 } from './billing.mjs';
 import { handleTelegramUpdate, ruleEnabled } from './alerts.mjs';
 import { RULE_KINDS } from './alerts.mjs';
@@ -299,10 +299,13 @@ function handleVerify(ctx, req, res, url) {
 
 async function handlePairPost(ctx, req, res, url) {
   const user = currentUser(ctx, req);
-  if (!user) return redirect(res, '/login?next=/pair');
   const code = clampStr(url.searchParams.get('code') || '', 16)?.toUpperCase() || null;
   const formCode = clampStr(String((await formBody(req)).get('code') || ''), 16)?.toUpperCase() || null;
   const requested = code || formCode;
+  if (!user) {
+    const next = requested ? `/pair?code=${encodeURIComponent(requested)}` : '/pair';
+    return redirect(res, `/login?next=${encodeURIComponent(next)}`);
+  }
   if (!requested) return redirect(res, '/pair');
   // An approved guessed code would hand someone else's router to this account.
   if (!allow(ctx, `pair-approve:${user.id}`, 20, HOUR)) {
@@ -584,7 +587,11 @@ export async function handleWeb(ctx, req, res, url) {
   }
 
   if (method === 'GET' && path === '/') {
-    return redirect(res, currentUser(ctx, req) ? '/routers' : '/login');
+    const user = currentUser(ctx, req);
+    if (user) return redirect(res, '/routers');
+    return sendHtml(res, 200, pages.pageHome({
+      user: null, plans: PLANS, free: limitsFor(false), premium: limitsFor(true),
+    }));
   }
 
   if (path === '/login') {
@@ -622,6 +629,7 @@ export async function handleWeb(ctx, req, res, url) {
           invalid = 'This code has already been approved.';
         }
       }
+      if (!user) return renderLogin(ctx, req, res, { next, pairCode: code, error: invalid });
       return sendHtml(res, 200, pages.pagePair({ user, code, next, invalid }));
     }
   }
