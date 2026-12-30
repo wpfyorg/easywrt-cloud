@@ -18,12 +18,53 @@ function chartFigure(chart) {
   return `<figure class="chart" data-chart="${esc(JSON.stringify(chart))}" role="img" aria-label="${esc(chart.title)}"></figure>`;
 }
 
-export function layout({ title, user, current = '', body }) {
-  const nav = user ? `<nav aria-label="Main">
+export function layout({ title, user, current = '', landing = false, body }) {
+  const brand = `<a class="brand" href="/"><img src="/public/logo.svg" alt="" width="24" height="24"><span>EasyWRT Cloud</span></a>`;
+  const anchors = [['#features', 'Features'], ['#pricing', 'Pricing'], ['#self-host', 'Self-host'], ['#faq', 'FAQ']];
+  const siteLinks = `${anchors.map(([href, label]) => `<a href="${href}">${label}</a>`).join('')}
+      <a href="https://github.com/wpfyorg/easywrt-cloud">GitHub</a>
+      <a href="/login">Sign in</a>
+      <a class="button" href="/login">Create account</a>`;
+  let nav;
+  if (user) {
+    nav = `<nav class="site-nav" aria-label="Main">
       ${[['routers', '/routers', 'Routers'], ['alerts', '/alerts', 'Alerts'], ['billing', '/billing', 'Billing'], ['account', '/account', 'Account']]
     .map(([key, href, label]) => `<a href="${href}"${current === key ? ' aria-current="page"' : ''}>${label}</a>`).join('')}
       <form method="post" action="/logout" class="inline"><button type="submit" class="link">Sign out</button></form>
-    </nav>` : `<nav aria-label="Main"><a href="/login">Sign in</a></nav>`;
+    </nav>`;
+  } else if (landing) {
+    nav = `<nav class="site-nav desktop-nav" aria-label="Main">${siteLinks}</nav>
+    <details class="menu mobile-nav"><summary>Menu</summary><nav aria-label="Menu">${siteLinks}</nav></details>`;
+  } else {
+    nav = `<nav class="site-nav" aria-label="Main"><a href="/login">Sign in</a><a class="button" href="/login">Create account</a></nav>`;
+  }
+  const footer = `<footer class="site-footer"><div class="wrap">
+  <div class="footer-grid">
+    <div class="footer-about">
+      <a class="brand" href="/"><img src="/public/logo.svg" alt="" width="24" height="24"><span>EasyWRT Cloud</span></a>
+      <p>Optional monitoring, alerts and encrypted backups for routers running EasyWRT.</p>
+    </div>
+    <div><h3>Product</h3><ul>
+      <li><a href="/#features">Features</a></li>
+      <li><a href="/#pricing">Pricing</a></li>
+      <li><a href="/#self-host">Self-host</a></li>
+      <li><a href="/#faq">FAQ</a></li>
+    </ul></div>
+    <div><h3>Source</h3><ul>
+      <li><a href="https://github.com/wpfyorg/EasyWRT">EasyWRT</a></li>
+      <li><a href="https://github.com/wpfyorg/easywrt-cloud">EasyWRT Cloud</a></li>
+      <li><a href="https://github.com/wpfyorg/easywrt-cloud/blob/main/LICENSE">AGPL-3.0 license</a></li>
+    </ul></div>
+    <div><h3>Legal</h3><ul>
+      <li><a href="/privacy">Privacy</a></li>
+      <li><a href="/terms">Terms</a></li>
+    </ul></div>
+  </div>
+  <div class="footer-bottom">
+    <span>Data is stored in Oracle US East (Ashburn).</span>
+    <span>EasyWRT Cloud is optional. Everything on the router works without an account.</span>
+  </div>
+</div></footer>`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -31,20 +72,17 @@ export function layout({ title, user, current = '', body }) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} · EasyWRT Cloud</title>
 <link rel="stylesheet" href="/public/app.css">
+<link rel="icon" href="/public/logo.svg" type="image/svg+xml">
 </head>
 <body>
 <header class="site-header"><div class="wrap bar">
-  <a class="brand" href="/">EasyWRT Cloud</a>
+  ${brand}
   ${nav}
 </div></header>
-<main class="wrap">
+<main class="wrap${landing ? ' landing' : ''}">
 ${body}
 </main>
-<footer class="site-footer"><div class="wrap">
-  <a href="/privacy">Privacy</a>
-  <a href="/terms">Terms</a>
-  <a href="https://github.com/wpfyorg/easywrt-cloud">Source</a>
-</div></footer>
+${footer}
 <script src="/public/chart.js" defer></script>
 </body>
 </html>`;
@@ -76,41 +114,294 @@ ${sent ? '<p class="notice" role="status">Check your email for a sign-in link. I
   return layout({ title: 'Sign in or create an account', body });
 }
 
-export function pageHome({ user, plans, free, premium }) {
+export function pageHome({ user, plans, free, premium, lifetimeCap }) {
   const history = limits => limits.historyDays >= 365 ? '1 year' : `${limits.historyDays} days`;
-  const body = `<h1>EasyWRT Cloud</h1>
-<p>Optional hosting for routers running EasyWRT. The router keeps working without an account.</p>
-<h2>What it does</h2>
-<ul>
-  <li>Router status and alerts by email, Telegram or Discord</li>
-  <li>DNS and health history</li>
-  <li>Encrypted configuration backups the server cannot read</li>
-  <li>Remote actions: reboot, restart Wi-Fi, run a speed test and pause AdGuard</li>
-</ul>
-<h2>Plans</h2>
-<table class="table">
-  <thead><tr><th></th><th>Free</th><th>Premium</th></tr></thead>
-  <tbody>
-    <tr><td>History</td><td>${esc(history(free))}</td><td>${esc(history(premium))}</td></tr>
-    <tr><td>Config backups</td><td>Latest ${esc(free.backups)}</td><td>${esc(premium.backups)} versions</td></tr>
-    <tr><td>Alerts</td><td>Router offline, by email</td><td>All alerts and channels</td></tr>
-    <tr><td>Remote actions</td><td>During the trial only</td><td>Yes</td></tr>
-    <tr><td>Routers</td><td>${esc(free.routers)}</td><td>${esc(premium.routers)}</td></tr>
-  </tbody>
-</table>
-<p>New accounts get a 14-day Premium trial. No card needed.</p>
-<p>${esc(plans.monthly.priceUsd)}, ${esc(plans.yearly.priceUsd)} or ${esc(plans.lifetime.priceUsd)}. In India: ${esc(plans.monthly.priceInr)}, ${esc(plans.yearly.priceInr)} or ${esc(plans.lifetime.priceInr)}.</p>
-<h2>How to connect</h2>
-<ol>
-  <li>Install EasyWRT on your router.</li>
-  <li>Open Settings → Log Storage → Cloud → EasyWRT Cloud.</li>
-  <li>Press Connect and approve the router here.</li>
-</ol>
-<h2>Open source</h2>
-<p>EasyWRT Cloud is open source under AGPL-3.0 and can be self-hosted: <a href="https://github.com/wpfyorg/easywrt-cloud">github.com/wpfyorg/easywrt-cloud</a>. The router firmware is at <a href="https://github.com/wpfyorg/EasyWRT">github.com/wpfyorg/EasyWRT</a>. Everything on the router works without an account.</p>
-<p>Data is stored in Oracle US East (Ashburn). See the <a href="/privacy">privacy policy</a> and <a href="/terms">terms of service</a>.</p>
-<p><a class="button" href="/login">Sign in</a> <a class="button" href="/login">Create account</a></p>`;
-  return layout({ title: 'Router monitoring', user, body });
+  const backupWord = n => n === 1 ? 'Latest 1 backup' : `Latest ${esc(n)} backups`;
+  const trial = `<p class="muted trial">New accounts get a 14-day Premium trial when the first router connects. No card needed. When Premium ends, the account returns to Free limits after a 14-day grace period.</p>`;
+
+  const alertsDiagram = `<svg class="diagram" viewBox="0 0 480 210" role="img" aria-label="A router that stops checking in triggers an alert sent by email, Telegram or Discord.">
+  <rect class="dg-box" x="8" y="70" width="130" height="70" rx="6"/>
+  <text class="dg-title" x="73" y="98" text-anchor="middle">Home router</text>
+  <text class="dg-sub" x="73" y="118" text-anchor="middle">misses check-ins</text>
+  <path class="dg-line" d="M138 105 H188" marker-end="url(#arrow-a)"/>
+  <text class="dg-sub" x="163" y="94" text-anchor="middle">1 min</text>
+  <rect class="dg-box" x="188" y="70" width="130" height="70" rx="6"/>
+  <text class="dg-title" x="253" y="98" text-anchor="middle">EasyWRT Cloud</text>
+  <text class="dg-sub" x="253" y="118" text-anchor="middle">checks the rule</text>
+  <path class="dg-line" d="M318 105 H368" marker-end="url(#arrow-a)"/>
+  <rect class="dg-box" x="368" y="18" width="104" height="38" rx="6"/>
+  <text class="dg-title" x="420" y="42" text-anchor="middle">Email</text>
+  <rect class="dg-box" x="368" y="86" width="104" height="38" rx="6"/>
+  <text class="dg-title" x="420" y="110" text-anchor="middle">Telegram</text>
+  <rect class="dg-box" x="368" y="154" width="104" height="38" rx="6"/>
+  <text class="dg-title" x="420" y="178" text-anchor="middle">Discord</text>
+  <defs><marker id="arrow-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="dg-arrow" d="M0 0 L10 5 L0 10 z"/></marker></defs>
+</svg>`;
+
+  const backupDiagram = `<svg class="diagram" viewBox="0 0 480 200" role="img" aria-label="Router settings are encrypted on the router with your passphrase, uploaded as an encrypted file, and stored by the server which cannot read it.">
+  <rect class="dg-box" x="8" y="42" width="150" height="106" rx="6"/>
+  <text class="dg-title" x="83" y="68" text-anchor="middle">On the router</text>
+  <text class="dg-sub" x="83" y="88" text-anchor="middle">router config</text>
+  <text class="dg-sub" x="83" y="104" text-anchor="middle">encrypted with</text>
+  <text class="dg-sub" x="83" y="120" text-anchor="middle">your passphrase</text>
+  <path class="dg-line" d="M158 95 H196" marker-end="url(#arrow-b)"/>
+  <text class="dg-sub" x="177" y="84" text-anchor="middle">HTTPS</text>
+  <rect class="dg-box" x="196" y="42" width="120" height="106" rx="6"/>
+  <text class="dg-title" x="256" y="88" text-anchor="middle">Encrypted file</text>
+  <text class="dg-sub" x="256" y="107" text-anchor="middle">.ewb</text>
+  <path class="dg-line" d="M316 95 H364" marker-end="url(#arrow-b)"/>
+  <rect class="dg-box" x="364" y="42" width="108" height="106" rx="6"/>
+  <text class="dg-title" x="418" y="78" text-anchor="middle">Cloud storage</text>
+  <text class="dg-sub" x="418" y="97" text-anchor="middle">stores the file</text>
+  <text class="dg-sub" x="418" y="113" text-anchor="middle">cannot read it</text>
+  <defs><marker id="arrow-b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="dg-arrow" d="M0 0 L10 5 L0 10 z"/></marker></defs>
+</svg>`;
+
+  const flowDiagram = `<svg class="diagram wide" viewBox="0 0 760 200" role="img" aria-label="The router sends an outbound HTTPS check-in every minute to EasyWRT Cloud. The cloud stores history and backups and sends alerts; the router collects pending actions at its next check-in.">
+  <rect class="dg-box" x="8" y="55" width="160" height="90" rx="6"/>
+  <text class="dg-title" x="88" y="88" text-anchor="middle">Home router</text>
+  <text class="dg-sub" x="88" y="108" text-anchor="middle">EasyWRT</text>
+  <text class="dg-sub" x="88" y="126" text-anchor="middle">outbound HTTPS only</text>
+  <path class="dg-line" d="M168 82 H286" marker-end="url(#arrow-c)"/>
+  <text class="dg-sub" x="227" y="72" text-anchor="middle">check-in every minute</text>
+  <path class="dg-line" d="M286 120 H168" marker-end="url(#arrow-c)"/>
+  <text class="dg-sub" x="227" y="138" text-anchor="middle">pending actions</text>
+  <rect class="dg-box" x="286" y="55" width="160" height="90" rx="6"/>
+  <text class="dg-title" x="366" y="88" text-anchor="middle">EasyWRT Cloud</text>
+  <text class="dg-sub" x="366" y="108" text-anchor="middle">history, backups, rules</text>
+  <text class="dg-sub" x="366" y="126" text-anchor="middle">SQLite on one server</text>
+  <path class="dg-line" d="M446 82 H556" marker-end="url(#arrow-c)"/>
+  <path class="dg-line" d="M446 120 H556" marker-end="url(#arrow-c)"/>
+  <rect class="dg-box" x="556" y="18" width="196" height="46" rx="6"/>
+  <text class="dg-title" x="654" y="46" text-anchor="middle">Email, Telegram, Discord</text>
+  <rect class="dg-box" x="556" y="82" width="196" height="46" rx="6"/>
+  <text class="dg-title" x="654" y="110" text-anchor="middle">Browser dashboard</text>
+  <rect class="dg-box" x="556" y="146" width="196" height="46" rx="6"/>
+  <text class="dg-title" x="654" y="174" text-anchor="middle">Encrypted backup download</text>
+  <defs><marker id="arrow-c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="dg-arrow" d="M0 0 L10 5 L0 10 z"/></marker></defs>
+</svg>`;
+
+  const body = `<section class="hero">
+  <h1>See how your home router is doing, from anywhere.</h1>
+  <p class="hero-sub">EasyWRT Cloud checks in with your router every minute, keeps its health and DNS history, sends alerts when something breaks, and stores encrypted backups of its settings.</p>
+  <div class="actions">
+    <a class="button" href="/login">Create account</a>
+    <a class="button secondary" href="https://github.com/wpfyorg/easywrt-cloud">View source</a>
+  </div>
+  <figure class="shot hero-shot">
+    <img src="/public/img/router-detail.png" width="1280" height="900" alt="EasyWRT Cloud router page for a home router: online status, throughput, latency, client and temperature charts, top devices, DNS history, backups and remote actions.">
+  </figure>
+</section>
+
+<section class="facts" aria-label="At a glance">
+  <ul class="fact-row">
+    <li><strong>Open source</strong><span>Server code is AGPL-3.0.</span></li>
+    <li><strong>No ports to open</strong><span>The router only makes outbound HTTPS requests.</span></li>
+    <li><strong>Encrypted backups</strong><span>Encrypted on the router. The server cannot read them.</span></li>
+    <li><strong>Free plan</strong><span>7 days of history and offline email alerts.</span></li>
+  </ul>
+</section>
+
+<section class="section" id="features">
+  <h2 class="section-title">What it does</h2>
+  <p class="section-intro">EasyWRT Cloud is optional. Everything on the router works without an account.</p>
+  <div class="feature-list">
+    <article class="feature">
+      <div class="feature-copy">
+        <h3>Alerts that say what changed</h3>
+        <p>Router offline, internet down, a new device joined, or CPU, memory or temperature went too high. EasyWRT Cloud checks the rules and sends the alert by email, Telegram or Discord.</p>
+        <p class="muted">It also tells you when a backup is missing.</p>
+      </div>
+      <div class="feature-art">${alertsDiagram}</div>
+    </article>
+
+    <article class="feature">
+      <div class="feature-copy">
+        <h3>History you can look back on</h3>
+        <p>Every check-in adds CPU, memory, temperature, throughput, connected clients, latency and WAN state. Free keeps ${esc(history(free))} of history; Premium keeps ${esc(history(premium))}.</p>
+        <p>DNS history keeps query totals. Domain names are stored only if you turn on domain uploads on the router.</p>
+      </div>
+      <figure class="shot feature-shot">
+        <img src="/public/img/router-history.png" width="1280" height="900" loading="lazy" alt="EasyWRT Cloud router page with 7 days of throughput, CPU, memory, temperature, latency and client charts.">
+      </figure>
+    </article>
+
+    <article class="feature">
+      <div class="feature-copy">
+        <h3>Backups the server cannot read</h3>
+        <p>Your router config is encrypted on the router with your passphrase before it is uploaded. The server stores the encrypted file and cannot open it.</p>
+        <p class="muted">Keep your passphrase safe: a lost passphrase cannot be recovered. Backups need OpenWrt 23.05 or newer.</p>
+      </div>
+      <div class="feature-art">${backupDiagram}</div>
+    </article>
+
+    <article class="feature">
+      <div class="feature-copy">
+        <h3>Small fixes without logging in to the router</h3>
+        <p>Ask the router to reboot, restart Wi-Fi, run a speed test or pause AdGuard filtering. The router picks up the request at its next check-in and runs only actions from a fixed list. Requests expire after 10 minutes.</p>
+        <ul class="action-list">
+          <li>Reboot</li>
+          <li>Restart Wi-Fi</li>
+          <li>Run speed test</li>
+          <li>Pause AdGuard filtering</li>
+        </ul>
+        <p class="muted">Included in Premium and during the trial.</p>
+      </div>
+    </article>
+  </div>
+</section>
+
+<section class="section" id="how">
+  <h2 class="section-title">How it works</h2>
+  <div class="diagram-wrap">${flowDiagram}</div>
+  <ol class="steps">
+    <li>
+      <h3>Install EasyWRT and connect</h3>
+      <p>On the router, open Settings → Log Storage → Cloud → EasyWRT Cloud and press Connect. The router shows a code. Sign in or create an account, then approve the router.</p>
+    </li>
+    <li>
+      <h3>The router checks in every minute</h3>
+      <p>It sends one outbound HTTPS request with health readings and picks up any pending action. No ports are opened and there is no tunnel.</p>
+    </li>
+    <li>
+      <h3>Watch, get alerts, restore a backup</h3>
+      <p>Open the dashboard in any browser, get notified when something changes, and download a backup when you need to restore the config.</p>
+    </li>
+  </ol>
+  <div class="sent-grid">
+    <div>
+      <h3>What is sent</h3>
+      <ul>
+        <li>CPU, memory, temperature, throughput, client count, latency and WAN state</li>
+        <li>DNS query totals, or domain names only if you turn that on</li>
+        <li>The encrypted backup file</li>
+        <li>Device names, MAC addresses and traffic totals when device reporting is on</li>
+      </ul>
+    </div>
+    <div>
+      <h3>What is never sent</h3>
+      <ul>
+        <li>Your backup passphrase or readable backup contents</li>
+        <li>Your router admin password</li>
+        <li>Browsing history, unless you opt in to domain uploads</li>
+        <li>Any way for the server to connect to your router</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="router">
+  <h2 class="section-title">EasyWRT itself is free</h2>
+  <p class="section-intro">EasyWRT is a GPL web interface for OpenWrt: dashboard, clients, Wi-Fi, AdGuard Home, policy routing and more. Every router feature works without a Cloud account. Cloud is an optional extra you turn on in Settings → Log Storage → Cloud.</p>
+  <div class="shots-two">
+    <figure class="shot">
+      <img src="/public/img/easywrt-dashboard.png" loading="lazy" alt="EasyWRT dashboard showing live throughput, router health and AdGuard Home counts.">
+    </figure>
+    <figure class="shot">
+      <img src="/public/img/easywrt-clients.png" loading="lazy" alt="EasyWRT clients page listing connected devices with connection type, signal and traffic.">
+    </figure>
+  </div>
+  <p class="router-link"><a href="https://github.com/wpfyorg/EasyWRT">EasyWRT on GitHub</a></p>
+</section>
+
+<section class="section" id="self-host">
+  <h2 class="section-title">Self-host or let us run it</h2>
+  <p class="section-intro">The server is open source under AGPL-3.0. You can run it yourself with Node 22 and SQLite, or use the hosted service.</p>
+  <div class="table-scroll">
+  <table class="table compare">
+    <thead><tr><th></th><th>Self-hosted</th><th>Hosted</th></tr></thead>
+    <tbody>
+      <tr><td>Cost</td><td>Free</td><td>Free plan, or Premium from ${esc(plans.monthly.priceUsd)}</td></tr>
+      <tr><td>Who runs the server</td><td>You, on your own server</td><td>We do</td></tr>
+      <tr><td>Where data is stored</td><td>Wherever you host it</td><td>Oracle US East (Ashburn)</td></tr>
+      <tr><td>Limits</td><td>None. You set retention and storage</td><td>Free: ${esc(history(free))} history, latest ${esc(free.backups)} backup, ${esc(free.routers)} router. Premium: ${esc(history(premium))}, ${esc(premium.backups)} backups, ${esc(premium.routers)} routers, all alerts and remote actions</td></tr>
+      <tr><td>Updates</td><td>You pull and restart</td><td>Included</td></tr>
+      <tr><td>Setup</td><td>Node 22, SQLite and the steps in the README</td><td>Create an account and approve the router</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="muted">The Cloudflare Worker and Turso options in EasyWRT remain as self-host choices too.</p>
+</section>
+
+<section class="section" id="pricing">
+  <h2 class="section-title">Pricing</h2>
+  <div class="plans">
+    <div class="plan">
+      <h3>Free</h3>
+      <p class="plan-price">$0</p>
+      <ul class="plan-list">
+        <li>${esc(history(free))} of health and DNS history</li>
+        <li>${backupWord(free.backups)}</li>
+        <li>Router offline alerts by email</li>
+        <li>${esc(free.routers)} router</li>
+      </ul>
+      <a class="button secondary" href="/login">Create account</a>
+    </div>
+    <div class="plan plan-featured">
+      <h3>Premium</h3>
+      <p class="plan-price">${esc(plans.monthly.priceUsd)}</p>
+      <p class="plan-alt">${esc(plans.yearly.priceUsd)} · ${esc(plans.lifetime.priceUsd)} for lifetime (first ${esc(lifetimeCap)})</p>
+      <p class="plan-alt">In India: ${esc(plans.monthly.priceInr)} · ${esc(plans.yearly.priceInr)} · ${esc(plans.lifetime.priceInr)}</p>
+      <ul class="plan-list">
+        <li>${esc(history(premium))} of health and DNS history</li>
+        <li>${backupWord(premium.backups)}</li>
+        <li>All alerts by email, Telegram and Discord</li>
+        <li>Remote actions: reboot, restart Wi-Fi, speed test, pause AdGuard</li>
+        <li>${esc(premium.routers)} routers</li>
+      </ul>
+      <a class="button" href="/login">Start free trial</a>
+    </div>
+  </div>
+  ${trial}
+</section>
+
+<section class="section" id="faq">
+  <h2 class="section-title">Questions</h2>
+  <div class="faq">
+    <details>
+      <summary>Do I need an account to use EasyWRT?</summary>
+      <p>No. EasyWRT is free and every router feature works without an account. EasyWRT Cloud is optional.</p>
+    </details>
+    <details>
+      <summary>What data is sent to EasyWRT Cloud?</summary>
+      <p>The router sends CPU, memory, temperature, throughput, connected client count, latency, WAN state and DNS query totals. Domain names are sent only if you turn on domain uploads on the router. Device names and MAC addresses are sent when device reporting is on. Backups are sent as encrypted files.</p>
+    </details>
+    <details>
+      <summary>Can you read my backups?</summary>
+      <p>No. Backups are encrypted on the router with your passphrase before upload. The server stores the encrypted file and has no way to decrypt it.</p>
+    </details>
+    <details>
+      <summary>What happens if I lose my passphrase?</summary>
+      <p>The backup cannot be recovered. Nobody, including us, can decrypt it without the passphrase. Keep it somewhere safe.</p>
+    </details>
+    <details>
+      <summary>Which OpenWrt versions are supported?</summary>
+      <p>EasyWRT runs on OpenWrt. Encrypted backups need OpenWrt 23.05 or newer.</p>
+    </details>
+    <details>
+      <summary>Can I self-host EasyWRT Cloud?</summary>
+      <p>Yes. The server is AGPL-3.0, runs on Node 22 with SQLite, and the README has the steps. The Cloudflare Worker and Turso options in EasyWRT are still available as self-host choices.</p>
+    </details>
+    <details>
+      <summary>Where is my data stored?</summary>
+      <p>On the hosted service, data is stored in Oracle Cloud US East (Ashburn). Self-hosted data stays wherever you run the server. See the <a href="/privacy">privacy policy</a>.</p>
+    </details>
+    <details>
+      <summary>How do I cancel or delete my data?</summary>
+      <p>Cancel a subscription from the billing portal. Export your data as JSON or delete your account on the Account page; deleting removes your routers, history, backups and alert settings. Disconnecting a single router deletes its data too.</p>
+    </details>
+  </div>
+</section>
+
+<section class="section final-cta">
+  <h2>Start with a free account</h2>
+  <p>Connect a router, watch it for a few days, and decide if Premium is worth it. The free plan stays free.</p>
+  <div class="actions">
+    <a class="button" href="/login">Create account</a>
+    <a class="button secondary" href="/login">Sign in</a>
+  </div>
+</section>`;
+  return layout({ title: 'Router monitoring, alerts and encrypted backups', user, landing: true, body });
 }
 
 export function pageMessage({ title, text, user }) {

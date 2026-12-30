@@ -431,9 +431,16 @@ test('home page renders for signed-out visitors and redirects signed-in users to
     const home = await app.api.get('/');
     assert.equal(home.status, 200);
     assert.match(home.text, /Create account/);
-    assert.match(home.text, /DNS and health history/);
-    assert.match(home.text, /Encrypted configuration backups/);
+    assert.match(home.text, /health and DNS history/);
+    assert.match(home.text, /Backups the server cannot read/);
     assert.match(home.text, /Settings → Log Storage → Cloud → EasyWRT Cloud/);
+    assert.match(home.text, /id="features"/);
+    assert.match(home.text, /id="pricing"/);
+    assert.match(home.text, /id="self-host"/);
+    assert.match(home.text, /id="faq"/);
+    assert.match(home.text, /\/public\/img\/router-detail\.png/);
+    assert.match(home.text, /\$2 \/ month/);
+    assert.match(home.text, /₹149 \/ month/);
     assert.match(home.text, /href="\/privacy"/);
     assert.match(home.text, /href="\/terms"/);
     await signIn(app, 'owner@example.com');

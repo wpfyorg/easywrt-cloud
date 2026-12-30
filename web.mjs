@@ -36,7 +36,7 @@ const ERR = {
   discord_limit: 'Too many Discord tests. Try again in an hour.',
 };
 
-const COLORS = ['#0b6b53', '#a15c07', '#3b5f9e'];
+const COLORS = ['#006eff', '#a15c07', '#3b5f9e'];
 
 function sendHtml(res, status, html) {
   res.writeHead(status, {
@@ -568,15 +568,21 @@ export async function handleWeb(ctx, req, res, url) {
     res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end('ok');
   }
-  if (method === 'GET' && (path === '/public/app.css' || path === '/public/chart.js')) {
-    const name = path === '/public/app.css' ? 'app.css' : 'chart.js';
-    const body = readFileSync(new URL(`./public/${name}`, import.meta.url));
-    res.writeHead(200, {
-      'Content-Type': name === 'app.css' ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8',
-      'Content-Length': body.length,
-      'Cache-Control': 'public, max-age=3600',
-    });
-    return res.end(body);
+  if (method === 'GET' && path.startsWith('/public/')) {
+    const rel = path.slice('/public/'.length);
+    if (/^(?:[\w.-]+\/)*[\w.-]+\.(?:css|js|svg|png|woff2|txt)$/.test(rel) && !rel.includes('..')) {
+      const types = { css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', svg: 'image/svg+xml',
+        png: 'image/png', woff2: 'font/woff2', txt: 'text/plain; charset=utf-8' };
+      try {
+        const body = readFileSync(new URL(`./public/${rel}`, import.meta.url));
+        res.writeHead(200, {
+          'Content-Type': types[rel.split('.').pop()],
+          'Content-Length': body.length,
+          'Cache-Control': 'public, max-age=3600',
+        });
+        return res.end(body);
+      } catch { /* missing file, fall through to not found */ }
+    }
   }
   if (method === 'GET' && path === '/privacy') return sendHtml(res, 200, pages.pagePrivacy(currentUser(ctx, req)));
   if (method === 'GET' && path === '/terms') return sendHtml(res, 200, pages.pageTerms(currentUser(ctx, req)));
@@ -590,7 +596,7 @@ export async function handleWeb(ctx, req, res, url) {
     const user = currentUser(ctx, req);
     if (user) return redirect(res, '/routers');
     return sendHtml(res, 200, pages.pageHome({
-      user: null, plans: PLANS, free: limitsFor(false), premium: limitsFor(true),
+      user: null, plans: PLANS, free: limitsFor(false), premium: limitsFor(true), lifetimeCap: LIFETIME_CAP,
     }));
   }
 
