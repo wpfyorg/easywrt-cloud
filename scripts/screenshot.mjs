@@ -28,7 +28,7 @@ for (let at = now - DAY + 120; at <= now; at += 120) {
   const evening = Math.max(0, Math.sin(((hour - 10) / 24) * Math.PI * 2));
   const down = at > now - 5 * HOUR && at < now - 5 * HOUR + 480;
   const n = noise(at), n2 = noise(at * 1.7);
-  const rx = down ? 0 : Math.round(1.4e6 + evening * 2.1e7 + (n - 0.5) * 4e6);
+  const rx = down ? 0 : Math.round(2.4e6 + evening * 2.1e7 + (n - 0.5) * 4e6);
   const tx = down ? 0 : Math.round(3.5e5 + evening * 2.2e6 + (n2 - 0.5) * 5e5);
   run(db, `INSERT INTO samples (router_id, at, cpu, mem, temp, rx_bps, tx_bps, clients, latency_ms, loss, wan_up)
     VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -44,7 +44,7 @@ for (let hour = Math.floor((now - 7 * DAY) / HOUR) * HOUR; hour <= now; hour += 
   run(db, `INSERT INTO samples_hourly (router_id, hour, cpu_avg, cpu_max, mem_max, temp_max, rx_bytes, tx_bytes,
     clients_max, latency_avg, loss_avg, down_minutes) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   hour, 5 + evening * 12 + n * 4, 18 + evening * 24 + n2 * 6, 43 + n * 2, 48 + evening * 6 + n2 * 2,
-  Math.round((1.4e6 + evening * 2.1e7 + (n - 0.5) * 6e6) * 3600),
+  Math.round((3.4e6 + evening * 2.1e7 + (n - 0.5) * 6e6) * 3600),
   Math.round((3.5e5 + evening * 2.2e6 + (n2 - 0.5) * 8e5) * 3600),
   11 + Math.round(evening * 3), 12 + evening * 6 + n * 6, 0.2, 0);
 }
