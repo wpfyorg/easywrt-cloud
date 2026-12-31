@@ -103,9 +103,9 @@ async function pairPoll(ctx, req, res) {
       return { error: true };
     }
     // The poll secret becomes the router token; only its SHA-256 (poll_hash) is stored.
-    const info = run(db, 'INSERT INTO routers (user_id, token_hash, name, model, version, created) VALUES (?, ?, NULL, ?, NULL, ?)',
-      user.id, pairing.poll_hash, pairing.model, now);
-    if (!user.trial_end) run(db, 'UPDATE users SET trial_end = ? WHERE id = ?', now + 14 * DAY, user.id);
+    const info = run(db, 'INSERT INTO routers (user_id, token_hash, name, model, version, created) VALUES (?, ?, ?, ?, NULL, ?)',
+      user.id, pairing.poll_hash, pairing.name, pairing.model, now);
+    if (!user.trial_end && !user.tester) run(db, 'UPDATE users SET trial_end = ? WHERE id = ?', now + 14 * DAY, user.id);
     run(db, 'DELETE FROM pairings WHERE code = ?', pairing.code);
     return { status: 'ok', token: poll, router_id: Number(info.lastInsertRowid) };
   });
@@ -155,6 +155,7 @@ async function putSnapshots(ctx, req, res, router) {
     total += count;
   }
   if (!Number.isSafeInteger(total)) return fail(res, 400);
+  if (router.paused === 1) return sendJson(res, 200, { ok: true });
   run(ctx.db, `INSERT INTO snapshots (router_id, id, since, at, domains, total, dropped)
     VALUES (?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(router_id, id) DO UPDATE SET since = excluded.since, at = excluded.at,
@@ -183,6 +184,36 @@ async function history(ctx, req, res, router, url) {
   return sendJson(res, 200, {
     days, windows: summary.windows, total: summary.total, dropped: summary.dropped, domains: hosts,
   });
+}
+
+// Same contract as the Cloudflare Worker in the EasyWRT repository.
+const PERIOD = /^\d{4}-\d{2}-\d{2}$/;
+const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+
+async function putUsage(ctx, req, res, router) {
+  if (!router) return fail(res, 401);
+  const data = parseJson(await readBody(req, 1000));
+  const { period, segment, at, rx, tx } = data ?? {};
+  const now = ctx.now();
+  if (Object.keys(data ?? {}).length !== 5 || typeof period !== 'string' || !PERIOD.test(period) ||
+      typeof segment !== 'string' || !UUID.test(segment) || !Number.isSafeInteger(at) ||
+      at < now - 40 * DAY || at > now + 300 ||
+      !Number.isSafeInteger(rx) || rx < 0 || !Number.isSafeInteger(tx) || tx < 0) return fail(res, 400);
+  if (router.paused === 1) return sendJson(res, 200, { ok: true });
+  run(ctx.db, `INSERT INTO usage (router_id, period, segment, at, rx, tx) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(router_id, period, segment) DO UPDATE SET at = excluded.at, rx = excluded.rx, tx = excluded.tx
+    WHERE excluded.at > usage.at`, router.id, period, segment.toLowerCase(), at, rx, tx);
+  return sendJson(res, 200, { ok: true });
+}
+
+async function getUsage(ctx, req, res, router, url) {
+  if (!router) return fail(res, 401);
+  const period = url.searchParams.get('period') ?? '';
+  const exclude = url.searchParams.get('exclude') ?? '';
+  if (!PERIOD.test(period) || (exclude && !UUID.test(exclude))) return fail(res, 400);
+  const row = get(ctx.db, `SELECT count(*) AS segments, coalesce(sum(rx), 0) AS rx, coalesce(sum(tx), 0) AS tx
+    FROM usage WHERE router_id = ? AND period = ? AND segment != ?`, router.id, period, exclude.toLowerCase());
+  return sendJson(res, 200, { period, ...row });
 }
 
 function clampDevice(d) {
@@ -247,7 +278,10 @@ async function checkin(ctx, req, res, router) {
     }
   }
 
-  const devices = Array.isArray(data.devices)
+  // Paused reporting: the router still checks in and collects actions, but its readings are dropped.
+  const paused = router.paused === 1;
+  if (paused) outage = null;
+  const devices = Array.isArray(data.devices) && !paused
     ? data.devices.slice(0, 20).map(clampDevice).filter(Boolean)
     : [];
   const results = Array.isArray(data.results)
@@ -255,7 +289,7 @@ async function checkin(ctx, req, res, router) {
     : [];
 
   const reply = tx(db, () => {
-    run(db, `INSERT OR REPLACE INTO samples
+    if (!paused) run(db, `INSERT OR REPLACE INTO samples
         (router_id, at, cpu, mem, temp, rx_bps, tx_bps, clients, latency_ms, loss, wan_up)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     router.id, now, sample.cpu, sample.mem, sample.temp, sample.rx_bps, sample.tx_bps,
@@ -291,12 +325,13 @@ async function checkin(ctx, req, res, router) {
     }
 
     const wasAlerted = router.offline_alerted === 1;
-    run(db, 'UPDATE routers SET last_seen = ?, offline_alerted = 0, version = coalesce(?, version) WHERE id = ?',
-      now, version, router.id);
+    run(db, 'UPDATE routers SET last_seen = ?, offline_alerted = 0, version = coalesce(?, version), uptime = ? WHERE id = ?',
+      now, version, clampInt(data.uptime, 0, 1e10), router.id);
+    run(db, "UPDATE alert_events SET resolved = ? WHERE router_id = ? AND kind = 'offline' AND resolved IS NULL", now, router.id);
     const updated = { ...router, last_seen: now, offline_alerted: 0, version: version ?? router.version };
     if (wasAlerted) queueAlert(ctx, updated, 'recovery', 'Router is checking in again.', now);
     if (outage) queueAlert(ctx, updated, 'wan_down', outage, now);
-    checkSustained(ctx, updated, sample, now);
+    if (!paused) checkSustained(ctx, updated, sample, now);
 
     const pending = all(db, `SELECT id, type, args FROM actions
       WHERE router_id = ? AND status = 'pending' AND expires > ? ORDER BY id LIMIT 10`, router.id, now);
@@ -342,6 +377,7 @@ async function putBackup(ctx, req, res, router) {
   }
   const user = get(db, 'SELECT * FROM users WHERE id = ?', router.user_id);
   trimBackups(ctx, router, keepsPremiumData(ctx, user, now));
+  run(db, "UPDATE alert_events SET resolved = ? WHERE router_id = ? AND kind = 'backup_missing' AND resolved IS NULL", now, router.id);
   return sendJson(res, 200, { id });
 }
 
@@ -370,7 +406,7 @@ async function downloadBackup(ctx, req, res, router, backupId) {
   res.end(file);
 }
 
-const SIMPLE_ACTIONS = new Set(['reboot', 'wifi_restart', 'speedtest']);
+const SIMPLE_ACTIONS = new Set(['reboot', 'wifi_restart', 'speedtest', 'backup']);
 
 export function validateAction(type, input) {
   if (typeof type !== 'string' || !input || typeof input !== 'object' || Array.isArray(input)) return null;
@@ -386,10 +422,6 @@ export function validateAction(type, input) {
     }
     return { type, args };
   }
-  if (type === 'block_device' || type === 'unblock_device') {
-    if (typeof input.mac !== 'string' || !/^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/.test(input.mac)) return null;
-    return { type, args: { mac: input.mac.toLowerCase() } };
-  }
   return null;
 }
 
@@ -403,6 +435,8 @@ export async function handleApi(ctx, req, res, url) {
     case 'GET /v1/status': return status(ctx, req, res, router);
     case 'PUT /v1/snapshots': return putSnapshots(ctx, req, res, router);
     case 'GET /v1/history': return history(ctx, req, res, router, url);
+    case 'PUT /v1/usage': return putUsage(ctx, req, res, router);
+    case 'GET /v1/usage': return getUsage(ctx, req, res, router, url);
     case 'POST /v1/checkin': return checkin(ctx, req, res, router);
     case 'PUT /v1/backups': return putBackup(ctx, req, res, router);
     case 'GET /v1/backups': return listBackups(ctx, req, res, router);

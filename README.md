@@ -2,7 +2,7 @@
 
 A small hosted service for OpenWrt routers running EasyWRT. Routers pair with a code, check in once a minute, upload DNS snapshots and encrypted backups, and receive alerts when they go offline or something looks wrong. The hosted instance runs at [easywrt.bricksgenius.com](https://easywrt.bricksgenius.com); this repository is the whole server and can be self-hosted.
 
-One Node process, one SQLite database, plain server-rendered HTML. No framework, no build step, no npm dependencies. Requires Node 22.13 or newer.
+One Node process, one SQLite database, and a plain JavaScript site and console in `public/` that talks to the JSON API under `/app-api`. No framework, no build step, no npm dependencies. Requires Node 22.13 or newer.
 
 ## Run locally
 
@@ -22,7 +22,7 @@ Run the tests (fully offline, in-memory SQLite, fake senders):
 node --test
 ```
 
-Sign-in emails go through Resend, so set `RESEND_KEY` and `MAIL_FROM` before signing in. Browsers need HTTPS for the secure session cookie; in production Caddy provides that, and locally you can use a tunnel or curl.
+Sign-in emails go through Resend, so set `RESEND_KEY` and `MAIL_FROM` before signing in. The session cookie is `Secure`: Chrome and Firefox accept it on `http://localhost`, other setups need HTTPS, which Caddy provides in production.
 
 ## Configuration
 
@@ -35,6 +35,7 @@ Everything is configured through environment variables.
 | `DATA_DIR` | SQLite database and backup files. Default `./data`. |
 | `RESEND_KEY`, `MAIL_FROM` | Resend API key and sender address for magic links and alerts. |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` | Optional bot for Telegram alerts. |
+| `COMMUNITY_TESTING` | Set to `1` during community testing. Everyone who signs in while it is on keeps Premium for good, also after it is switched off. |
 | `DODO_API_KEY` | Dodo Payments API key (checkout and customer portal). |
 | `DODO_WEBHOOK_SECRET` | Dodo webhook signing secret (`whsec_...`). |
 | `DODO_PRODUCT_MONTHLY`, `DODO_PRODUCT_YEARLY`, `DODO_PRODUCT_LIFETIME` | Dodo product IDs for the three plans. |
@@ -73,7 +74,7 @@ The hosted instance runs as one small VM (Oracle Cloud Always Free) and stores i
    cp deploy/Caddyfile /etc/caddy/Caddyfile
    systemctl reload caddy
    ```
-   Caddy terminates TLS and forwards the real client address. Its access log is off so query strings (magic-link tokens) are never written to logs.
+   Caddy terminates TLS and forwards the real client address. Behind Cloudflare, `{remote_host}` is Cloudflare's address and everyone shares one sign-in limit: accept traffic from Cloudflare only and use `{http.request.header.CF-Connecting-IP}` instead. Its access log is off so query strings (magic-link tokens) are never written to logs.
 6. Email (Resend): add your sending domain in Resend, publish the SPF and DKIM DNS records it shows (plus a DMARC record), then set `MAIL_FROM` to an address on that domain and `RESEND_KEY` to an API key. Mail is required for sign-in.
 7. Telegram alerts (optional): create a bot with @BotFather, set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_BOT_USERNAME`, and register the webhook. The webhook secret in the URL is derived from the bot token:
    ```sh

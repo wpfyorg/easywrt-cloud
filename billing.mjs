@@ -31,6 +31,7 @@ export function getSubscription(db, userId) {
 
 export function isPremium(ctx, user, now, sub) {
   if (!user || user.deleted) return false;
+  if (user.tester) return true;
   if (user.trial_end && user.trial_end > now) return true;
   if (sub === undefined) sub = getSubscription(ctx.db, user.id);
   if (!sub) return false;
@@ -68,7 +69,10 @@ export function billingState(ctx, user, now) {
   let label = 'Free';
   let detail = 'Offline email alerts and 7 days of history.';
   if (premium) {
-    if (sub?.plan === 'lifetime' && sub.status === 'active') {
+    if (user.tester) {
+      label = 'Community tester';
+      detail = 'All Premium features, free for life.';
+    } else if (sub?.plan === 'lifetime' && sub.status === 'active') {
       label = 'Lifetime';
       detail = 'All Premium features.';
     } else if (sub && sub.status === 'cancelled') {
@@ -214,7 +218,7 @@ export async function applyDodoEvent(ctx, event, now) {
         to: user.email,
         subject: 'EasyWRT Cloud payment failed',
         text: 'A payment for EasyWRT Cloud did not go through. Update your payment method in the billing portal to restore Premium.\n\n' +
-          `${ctx.baseUrl}/billing`,
+          `${ctx.baseUrl}/app/billing`,
       });
     } catch { /* mail errors must not fail the webhook */ }
     return;
@@ -254,7 +258,7 @@ export async function createCheckoutUrl(ctx, user, plan) {
   if (!productId) throw httpError(503, 'Plan is not configured');
   const result = await ctx.dodo.checkout({
     plan, productId, email: user.email, userId: user.id,
-    returnUrl: `${ctx.baseUrl}/billing?paid=1`,
+    returnUrl: `${ctx.baseUrl}/app/billing?paid=1`,
   });
   if (!result || typeof result.url !== 'string') throw httpError(502, 'Checkout failed');
   return result.url;

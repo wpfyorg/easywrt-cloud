@@ -101,13 +101,12 @@ test('action validation accepts only the fixed list with bounded arguments', () 
   assert.deepEqual(validateAction('adguard_pause', { minutes: 5 }), { type: 'adguard_pause', args: { minutes: 5 } });
   assert.deepEqual(validateAction('adguard_pause', { minutes: 240, client: 'kids' }),
     { type: 'adguard_pause', args: { minutes: 240, client: 'kids' } });
-  assert.deepEqual(validateAction('block_device', { mac: 'AA:BB:CC:DD:EE:FF' }),
-    { type: 'block_device', args: { mac: 'aa:bb:cc:dd:ee:ff' } });
+  assert.deepEqual(validateAction('backup', {}), { type: 'backup', args: {} });
   for (const [type, input] of [
     ['factory_reset', {}], ['reboot', null], ['reboot', []],
     ['adguard_pause', {}], ['adguard_pause', { minutes: 4 }], ['adguard_pause', { minutes: 241 }],
     ['adguard_pause', { minutes: 10.5 }], ['adguard_pause', { minutes: '10' }],
-    ['adguard_pause', { minutes: 10, client: 5 }], ['block_device', { mac: 'zz:bb:cc:dd:ee:ff' }],
+    ['adguard_pause', { minutes: 10, client: 5 }], ['block_device', { mac: 'aa:bb:cc:dd:ee:ff' }],
     ['unblock_device', {}], ['', {}],
   ].filter(entry => entry.length === 2)) {
     assert.equal(validateAction(type, input), null, `${type} ${JSON.stringify(input)}`);
@@ -118,13 +117,15 @@ test('actions: queued once, expire after ten minutes, and record results', async
   const app = await startApp();
   try {
     const router = await pairedRouter(app, 'owner@example.com');
-    const page = await app.api.postForm(`/routers/${router.id}/actions`, { type: 'reboot' });
-    assert.equal(page.status, 303);
-    assert.match(page.headers.get('location'), /msg=action/);
+    const page = await app.api.post(`/routers/${router.id}/actions`, { type: 'reboot' });
+    assert.equal(page.status, 200);
+    const twice = await app.api.post(`/routers/${router.id}/actions`, { type: 'reboot' });
+    assert.equal(twice.status, 409);
+    assert.equal(twice.data.code, 'waiting');
 
     // An expired action is never delivered.
-    const old = await app.api.postForm(`/routers/${router.id}/actions`, { type: 'speedtest' });
-    assert.equal(old.status, 303);
+    const old = await app.api.post(`/routers/${router.id}/actions`, { type: 'speedtest' });
+    assert.equal(old.status, 200);
     const rows = app.ctx.db.prepare('SELECT * FROM actions ORDER BY id').all();
     assert.equal(rows.length, 2);
     app.ctx.db.prepare('UPDATE actions SET expires = ? WHERE id = ?').run(app.now - 1, rows[1].id);
@@ -148,7 +149,7 @@ test('actions: queued once, expire after ten minutes, and record results', async
 
     // Results for another router's action are ignored.
     const other = await pairedRouter(app, 'other@example.com');
-    await app.api.postForm(`/routers/${other.id}/actions`, { type: 'wifi_restart' });
+    await app.api.post(`/routers/${other.id}/actions`, { type: 'wifi_restart' });
     const otherAction = app.ctx.db.prepare('SELECT id FROM actions WHERE router_id = ?').get(other.id);
     app.advance(60);
     await checkin(app, router.token, { results: [{ id: otherAction.id, ok: false, detail: 'fake' }] });
@@ -164,30 +165,30 @@ test('actions: queued once, expire after ten minutes, and record results', async
   }
 });
 
-test('actions: invalid requests redirect with an error and free accounts cannot queue', async () => {
+test('actions: invalid requests are refused and free accounts cannot queue', async () => {
   const app = await startApp();
   try {
     const router = await pairedRouter(app, 'owner@example.com');
     for (const form of [
-      { type: 'factory_reset' }, { type: 'adguard_pause', minutes: '3' },
+      { type: 'factory_reset' }, { type: 'adguard_pause', minutes: 3 },
       { type: 'adguard_pause', minutes: 'abc' }, { type: 'block_device', mac: 'nope' },
     ]) {
-      const res = await app.api.postForm(`/routers/${router.id}/actions`, form);
-      assert.equal(res.status, 303);
-      assert.match(res.headers.get('location'), /err=bad_action/, JSON.stringify(form));
+      const res = await app.api.post(`/routers/${router.id}/actions`, form);
+      assert.equal(res.status, 400);
+      assert.equal(res.data.code, 'bad_action', JSON.stringify(form));
     }
     assert.equal(app.ctx.db.prepare('SELECT count(*) AS n FROM actions').get().n, 0);
 
-    const pause = await app.api.postForm(`/routers/${router.id}/actions`, {
-      type: 'adguard_pause', minutes: '30', client: 'kids-tablet',
+    const pause = await app.api.post(`/routers/${router.id}/actions`, {
+      type: 'adguard_pause', minutes: 30, client: 'kids-tablet',
     });
-    assert.match(pause.headers.get('location'), /msg=action/);
+    assert.equal(pause.status, 200);
     const row = app.ctx.db.prepare('SELECT * FROM actions').get();
     assert.deepEqual(JSON.parse(row.args), { minutes: 30, client: 'kids-tablet' });
 
     app.advance(15 * 86400);
-    const denied = await app.api.postForm(`/routers/${router.id}/actions`, { type: 'reboot' });
-    assert.match(denied.headers.get('location'), /err=premium/);
+    const denied = await app.api.post(`/routers/${router.id}/actions`, { type: 'reboot' });
+    assert.match(denied.data.code, /^premium$/);
     assert.equal(app.ctx.db.prepare('SELECT count(*) AS n FROM actions').get().n, 1);
   } finally {
     await app.close();

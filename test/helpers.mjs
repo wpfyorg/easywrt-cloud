@@ -98,8 +98,10 @@ export function client(base) {
       ...options, cookie: false, raw: body, auth,
       headers: { 'Content-Type': 'application/octet-stream', ...(options.headers ?? {}) },
     }),
-    postForm: (path, form, options = {}) => request('POST', path, {
-      ...options, form, headers: { Origin: base, ...(options.headers ?? {}) },
+    // Calls the console API the way the browser app does: JSON with the page's Origin.
+    app: (path, options) => request('GET', `/app-api${path}`, options),
+    post: (path, body, options = {}) => request('POST', `/app-api${path}`, {
+      ...options, json: body, headers: { Origin: base, ...(options.headers ?? {}) },
     }),
   };
 }
@@ -108,7 +110,7 @@ export async function signIn(app, email, next) {
   const mailStart = app.sent.mail.length;
   const form = { email };
   if (next) form.next = next;
-  const response = await app.api.postForm('/login', form);
+  const response = await app.api.post('/login', form);
   if (response.status !== 200) throw new Error(`login failed: ${response.status}`);
   const message = app.sent.mail[mailStart];
   const link = /(http:\/\/\S+)/.exec(message.text)[1];
@@ -123,8 +125,8 @@ export async function pairRouter(app, email, options = {}) {
   if (start.status !== 200) throw new Error(`pair start failed: ${start.status}`);
   if (email) {
     if (!app.api.jar.has('sid')) await signIn(app, email);
-    const approve = await app.api.postForm('/pair', { code: start.data.code });
-    if (approve.status !== 303 && approve.status !== 302) throw new Error(`pair approve failed: ${approve.status}`);
+    const approve = await app.api.post('/pair', { code: start.data.code });
+    if (approve.status !== 200) throw new Error(`pair approve failed: ${approve.status}`);
   }
   return start.data;
 }
