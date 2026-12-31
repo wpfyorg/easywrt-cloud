@@ -24,6 +24,11 @@ function empty(iconName, title, text, action = '') {
   return `<div class="empty">${icon(iconName)}<h2>${title}</h2><p>${text}</p>${action}</div>`;
 }
 
+// Planned features, tracked in the repository's issues.
+function soonRow(iconName, title, desc) {
+  return `<div class="rule-row"><span class="rule-glyph">${icon(iconName)}</span><div class="rule-main"><div class="rule-title">${title} <span class="status-pill status-pill--neutral">Coming soon</span></div><div class="rule-desc">${desc}</div></div></div>`;
+}
+
 function routerStatusPill(r) {
   if (r.paused) return `<span class="status-pill status-pill--neutral">${icon('pause')} Paused</span>`;
   if (r.online) return '<span class="status-pill"><span class="status-dot"></span> Online</span>';
@@ -303,9 +308,9 @@ function renderRouterDetail(router) {
     : `<p class="panel-desc">Remote actions are part of Premium. <a class="text-link" href="/app/billing">See plans</a></p>`;
   return head + pausedNote + tabs + stats + `<div class="detail-grid"><div class="stack">
       ${panel(label, `Last ${RANGE_LABELS[UI.metricRange]}. Longer periods use hourly figures.`, metricTabs + (chart || (data ? empty('activity', 'No readings in this period', key === 'latency' ? 'Latency needs Internet Latency monitoring turned on in EasyWRT.' : 'Readings appear after the router checks in. Hourly figures start after the first full hour.') : viewState(view))), rangeButtons('metricRange'))}
-      ${panel('Devices', 'Busiest devices first. Needs the bandwidth monitor (nlbwmon) on the router.', devices.length ? deviceTable : empty('devices', 'No devices reported', 'Devices appear within five minutes when device reporting is on.'))}
+      ${panel('Devices', 'Busiest devices first. Needs the bandwidth monitor (nlbwmon) on the router.', (devices.length ? deviceTable : empty('devices', 'No devices reported', 'Devices appear within five minutes when device reporting is on.')) + soonRow('devices', 'IP address and connection type', 'Each device’s address, and whether it uses Wi-Fi or a cable.'))}
     </div><div class="aside-panel-stack">
-      ${panel('Remote actions', 'The router collects these at its next check-in.', remote)}
+      ${panel('Remote actions', 'The router collects these at its next check-in.', remote + soonRow('activity', 'Speed test results', 'Download, upload and latency here. For now, results stay on the router.'))}
       ${panel('Recent actions', '', actions.length ? `<div class="action-list">${actions.map(actionRow).join('')}</div>` : empty('activity', 'No actions yet', 'Requests you send to this router are listed here.'))}
       ${panel('Connection', 'Outbound check-ins only. No port is opened on your network.', `<dl class="fact-list"><div><dt>EasyWRT version</dt><dd>${esc(router.version || '—')}</dd></div><div><dt>Paired</dt><dd>${fmtDate(router.created * 1000)}</dd></div><div><dt>Last backup</dt><dd>${backup ? `${relTime(backup.createdAt)} · ${fmtSize(backup.size)}` : 'None yet'}</dd></div></dl>`)}
     </div></div>
@@ -331,7 +336,7 @@ function renderDns(params) {
       <button type="submit" class="btn btn-primary btn-sm">${icon('search')} Apply</button>
       ${router || q ? '<a class="btn btn-outline-dark btn-sm" href="/app/logs/dns">Clear</a>' : ''}
     </form>${rangeButtons('dnsRange')}</div>`;
-  const note = `<div class="panel dns-note"><div class="alert-row"><span class="action-glyph">${icon('lock')}</span><div class="alert-main"><div class="action-title">Totals only, unless you choose to send names.</div><div class="alert-desc">Routers upload lookup totals by default. To see domains here, choose “Domain names and query counts” on the router under Settings → Log Storage → Cloud. The cloud never receives which device made a lookup or when.</div></div></div></div>`;
+  const note = `<div class="panel dns-note"><div class="alert-row"><span class="action-glyph">${icon('lock')}</span><div class="alert-main"><div class="action-title">Totals only, unless you choose to send names.</div><div class="alert-desc">Routers upload lookup totals by default. To see domains here, choose “Domain names and query counts” on the router under Settings → Log Storage → Cloud. The cloud does not receive which device made a lookup or when.</div></div></div>${soonRow('list', 'Per-device DNS log', 'Which device looked up what, and when.')}</div>`;
   let body = viewState(view);
   if (view.data) {
     body = rows.length
@@ -356,7 +361,7 @@ function renderBackups() {
     ${kpiCard({ label: 'Latest backup', value: backups[0] ? relTime(backups[0].createdAt) : '—', note: backups[0] ? `${esc(routerName(backups[0].routerId))} · ${fmtSize(backups[0].size)}` : 'No backups yet', iconName: 'clock' })}
     ${kpiCard({ label: 'Routers covered', value: covered, unit: `of ${routers.length}`, note: 'With at least one backup', iconName: 'shield' })}
   </div>`;
-  const how = `<div class="panel dns-note"><div class="alert-row"><span class="action-glyph">${icon('key')}</span><div class="alert-main"><div class="action-title">Set a passphrase and restore on the router.</div><div class="alert-desc">Go to Settings → Log Storage → Cloud. Once a passphrase is set, the router backs up once a day. Only the router can decrypt a backup, so restoring happens there too. If you lose the passphrase, nobody can recover the backup.</div></div></div></div>`;
+  const how = `<div class="panel dns-note"><div class="alert-row"><span class="action-glyph">${icon('key')}</span><div class="alert-main"><div class="action-title">Set a passphrase and restore on the router.</div><div class="alert-desc">Go to Settings → Log Storage → Cloud. Once a passphrase is set, the router backs up once a day. Only the router can decrypt a backup, so restoring happens there too. If you lose the passphrase, nobody can recover the backup.</div></div></div>${soonRow('clock', 'Backup schedule', 'Choose from here when the router backs up.')}</div>`;
   const list = backups.length ? `<div class="backup-list">${backups.map((b) => `<div class="backup-row">
     <span class="backup-glyph">${icon('lock')}</span>
     <div class="backup-main"><div class="backup-title">${esc(routerName(b.routerId))}</div><div class="backup-meta">${fmtDateTime(b.createdAt)} · ${fmtSize(b.size)}</div></div>
@@ -412,7 +417,7 @@ function renderAlerts(params) {
     channels.telegram ? off('telegram') : channels.telegram_link ? `<a class="btn btn-primary btn-sm" href="${esc(channels.telegram_link)}" target="_blank" rel="noopener noreferrer">Open Telegram ${icon('external')}</a>` : `<button type="button" class="btn btn-outline-dark btn-sm" data-action="telegram-connect"${plan.premium ? '' : ' disabled'}>Connect</button>`);
   const discord = channelRow('Discord', channels.discord ? 'Alerts go to your Discord channel.' : 'Paste a webhook URL. We send a test message to check it.', channels.discord, channels.discord ? off('discord') : '')
     + (channels.discord ? '' : `<form id="discord-form" class="webhook-form" novalidate><label for="discord-url">Discord webhook URL</label><input class="input" id="discord-url" type="url" placeholder="https://discord.com/api/webhooks/…" autocomplete="off" aria-describedby="discord-error"${plan.premium ? '' : ' disabled'}><button type="submit" class="btn btn-outline-dark btn-sm"${plan.premium ? '' : ' disabled'}>Connect</button><span class="field-error" id="discord-error" role="alert"></span></form>`);
-  const channelPanel = panel('Where alerts go', plan.premium ? 'Every alert is also listed on this page.' : 'Telegram and Discord are part of Premium.', `<div class="rule-list">${channelRow('Email', `Sent to ${esc(state.account.email)}`, true, '')}${telegram}${discord}</div>`);
+  const channelPanel = panel('Where alerts go', plan.premium ? 'Every alert is also listed on this page.' : 'Telegram and Discord are part of Premium.', `<div class="rule-list">${channelRow('Email', `Sent to ${esc(state.account.email)}`, true, '')}${telegram}${discord}${soonRow('globe', 'Webhook', 'Send alerts to your own URL.')}</div>`);
   return head + filter + `<div class="alerts-grid">${queue}<div class="stack">${rules}${channelPanel}</div></div>`;
 }
 

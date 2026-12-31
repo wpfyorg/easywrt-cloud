@@ -1076,6 +1076,7 @@ table.data .cell-main { display: flex; align-items: center; gap: 9px; min-width:
 .rule-row { display: flex; align-items: center; gap: 12px; padding: 13px 0; border-top: 1px solid var(--line); min-width: 0; }
 .rule-row:first-child { border-top: 0; padding-top: 2px; }
 .rule-row:last-child { padding-bottom: 2px; }
+.table-wrap + .rule-row, .empty + .rule-row, .quick-actions + .rule-row, .panel-desc + .rule-row, .webhook-form + .rule-row { margin-top: 14px; }
 .rule-glyph { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; flex: none; background: var(--paper); color: #405d7e; }
 .rule-glyph .od-icon { --od-icon-size: 16px; }
 .rule-main { flex: 1; min-width: 0; }
