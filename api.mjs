@@ -454,11 +454,12 @@ async function putHistoryPiece(ctx, req, res, router, kind, day) {
   if (!Number.isSafeInteger(epoch)) return fail(res, 400);
   if (!HISTORY_DAYS.some(value => String(value) === daysHeader)) return fail(res, 400);
   const days = Number(daysHeader);
-  const now = ctx.now();
-  if (day > historyDayAt(now + 2 * DAY)) return fail(res, 400);
 
   const raw = await readBody(req, HISTORY_MAX_PIECE);
   if (!raw.length) return fail(res, 400);
+  // Read the clock after the body: a slow upload can outlast the day or the plan.
+  const now = ctx.now();
+  if (day > historyDayAt(now + 2 * DAY)) return fail(res, 400);
   const sha256 = createHash('sha256').update(raw).digest('hex');
   const result = tx(ctx.db, () => {
     const alive = get(ctx.db, `SELECT r.id FROM routers r JOIN users u ON u.id = r.user_id

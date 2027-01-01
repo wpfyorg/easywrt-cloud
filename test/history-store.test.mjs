@@ -654,6 +654,33 @@ test('history store: Premium grace keeps the higher limit until it ends', async 
   }
 });
 
+test('history store: an upload that ends after the grace period follows the lower limit', async () => {
+  const app = await startApp();
+  try {
+    const router = await pairedRouter(app, 'owner@example.com');
+    const day = shiftDay(dayAt(app.now), -20);
+    await enableStore(app, router.token, 90);
+    const user = app.ctx.db.prepare('SELECT id FROM users WHERE email = ?').get('owner@example.com');
+    app.ctx.db.prepare('UPDATE users SET trial_end = ? WHERE id = ?').run(app.now - 40 * DAY, user.id);
+    app.ctx.db.prepare(`INSERT INTO subscriptions (user_id, plan, status, period_end, updated)
+      VALUES (?, 'yearly', 'active', ?, ?)`).run(user.id, app.now - 13 * DAY, app.now);
+    const result = await slowPut(app.base, piecePath('events', day), Buffer.alloc(1024, 'x'), {
+      Authorization: `Bearer ${router.token}`,
+      'Content-Type': 'application/octet-stream',
+      'X-History-Epoch': '1',
+      'X-History-Days': '90',
+    }, async () => {
+      await new Promise(resolve => setTimeout(resolve, 50));
+      app.advance(2 * DAY);
+    });
+    assert.equal(result.status, 409);
+    assert.equal(JSON.parse(result.text).code, 'history_day_expired');
+    assert.deepEqual((await listStore(app, router.token)).data.pieces, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test('history store: account export lists piece metadata without bodies', async () => {
   const app = await startApp();
   try {
