@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { startApp, client, pairedRouter, pairRouter, signIn, checkin } from './helpers.mjs';
+import { get, run } from '../db.mjs';
 
 const EXPIRED_LINK = '/login?error=link';
 
@@ -358,6 +359,22 @@ test('account: export includes user data without secrets', async () => {
     }
   } finally {
     await app.close();
+  }
+});
+
+test('billing: a portal that gives no link is an error, not an empty redirect', async () => {
+  for (const portal of [async () => null, async () => { throw new Error('down'); }]) {
+    const app = await startApp({ dodo: { checkout: async () => null, portal } });
+    try {
+      await pairedRouter(app, 'portal@example.com');
+      const { id } = get(app.ctx.db, 'SELECT id FROM users WHERE email = ?', 'portal@example.com');
+      run(app.ctx.db, `INSERT INTO subscriptions (user_id, plan, status, dodo_customer, updated) VALUES (?, 'monthly', 'active', 'cus_1', 0)`, id);
+      const res = await app.api.app('/portal');
+      assert.equal(res.status, 503);
+      assert.equal(res.data.url, undefined);
+    } finally {
+      await app.close();
+    }
   }
 });
 

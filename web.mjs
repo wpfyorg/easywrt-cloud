@@ -464,9 +464,9 @@ async function handleAppApi(ctx, req, res, url) {
     if (path === '/portal') {
       const sub = getSubscription(db, user.id);
       if (!sub?.dodo_customer) return fail(res, 404, 'portal', 'There is no billing profile for this account.');
-      try { return sendJson(res, 200, { ok: true, url: await ctx.dodo.portal(sub.dodo_customer) }); } catch {
-        return fail(res, 503, 'portal', 'Could not open the billing portal. Try again later.');
-      }
+      const portal = await ctx.dodo.portal(sub.dodo_customer).catch(() => null);
+      if (!portal) return fail(res, 503, 'portal', 'Could not open the billing portal. Try again later.');
+      return sendJson(res, 200, { ok: true, url: portal });
     }
   }
   const routerMatch = /^\/routers\/(\d+)\/(metrics|actions|rename|reporting|delete|history\/move|history\/delete)$/.exec(path);

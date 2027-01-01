@@ -15,14 +15,14 @@ function render() {
   if (path === '/app') return navigate('/app/overview', { replace: true });
   const inApp = path.startsWith('/app/');
   const auth = path === '/login' || path === '/signup';
-  if (!state.account && inApp) {
+  if (!state.account && (inApp || path === '/pair')) {
     return navigate(hrefWith('/login', { next: location.pathname + location.search }), { replace: true });
   }
   if (state.account && auth) return navigate(safeNext(params.next), { replace: true });
   if (path === '/pair' && state.account) startPairing(params.code);
   const html = PUBLIC_PAGES[path] ? PUBLIC_PAGES[path](params)
     : auth ? renderAuth(path.slice(1), params)
-      : path === '/pair' ? renderPair(params)
+      : path === '/pair' ? renderPair()
         : inApp ? renderApp(path, params) : renderNotFound();
   // A background refresh must not lose what is being typed or where the page is scrolled.
   const focused = document.activeElement?.id;
