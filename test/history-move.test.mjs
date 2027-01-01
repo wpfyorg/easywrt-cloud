@@ -45,11 +45,15 @@ test('history move: owner moves pieces and settings, source switches off; refusa
     });
 
     await enableStore(app, a.token, 90);
-    assert.equal((await app.api.postJson('/v1/history-store/clear', { epoch: 4 }, { auth: a.token })).status, 200);
-    assert.equal((await putPiece(app, a.token, 'events', today, Buffer.from('moved-data'), { epoch: 4, days: 90 })).status, 200);
+    const clearA = await app.api.postJson('/v1/history-store/clear', { epoch: 4 }, { auth: a.token });
+    assert.equal(clearA.status, 200);
+    assert.equal(clearA.data.epoch, 5);
+    assert.equal((await putPiece(app, a.token, 'events', today, Buffer.from('moved-data'), { epoch: 5, days: 90 })).status, 200);
     // Target has settings but no pieces, so it is allowed and gets overwritten.
     await enableStore(app, b.token, 7);
-    assert.equal((await app.api.postJson('/v1/history-store/clear', { epoch: 9 }, { auth: b.token })).status, 200);
+    const clearB = await app.api.postJson('/v1/history-store/clear', { epoch: 9 }, { auth: b.token });
+    assert.equal(clearB.status, 200);
+    assert.equal(clearB.data.epoch, 10);
 
     state = await app.api.app('/state');
     const shown = state.data.routers.find(r => r.id === a.id).history;
@@ -80,25 +84,26 @@ test('history move: owner moves pieces and settings, source switches off; refusa
     const aList = await listStore(app, a.token);
     assert.equal(aList.data.enabled, false);
     assert.equal(aList.data.days, 90);
-    assert.equal(aList.data.epoch, 4);
+    assert.equal(aList.data.epoch, 6);
     assert.deepEqual(aList.data.pieces, []);
     const bList = await listStore(app, b.token);
     assert.equal(bList.data.enabled, true);
     assert.equal(bList.data.days, 90);
-    assert.equal(bList.data.epoch, 10);
+    assert.equal(bList.data.epoch, 11);
     assert.equal(bList.data.used, 'moved-data'.length);
     assert.equal(bList.data.pieces.length, 1);
     assert.equal(bList.data.pieces[0].router_id, undefined);
-    assert.equal(bList.data.pieces[0].epoch, 4);
+    assert.equal(bList.data.pieces[0].epoch, 5);
     assert.equal((await getPiece(app, a.token, 'events', today)).status, 404);
     assert.equal((await getPiece(app, b.token, 'events', today)).text, 'moved-data');
 
-    // Moving switched storage off on the old router, so it refuses uploads.
-    assert.equal((await putPiece(app, a.token, 'events', today, Buffer.from('nope'), { epoch: 4, days: 90 })).status, 409);
+    // Moving switched storage off and raised the old router's epoch.
+    assert.equal((await putPiece(app, a.token, 'events', today, Buffer.from('nope'), { epoch: 5, days: 90 })).status, 409);
+    await enableStore(app, a.token, 90);
+    assert.equal((await putPiece(app, a.token, 'events', today, Buffer.from('old-epoch'), { epoch: 5, days: 90 })).status, 409);
 
     // Target with pieces is refused; its own piece stays and the source keeps its piece.
-    await enableStore(app, a.token, 90);
-    assert.equal((await putPiece(app, a.token, 'states', today, Buffer.from('source-two'), { epoch: 5, days: 90 })).status, 200);
+    assert.equal((await putPiece(app, a.token, 'states', today, Buffer.from('source-two'), { epoch: 6, days: 90 })).status, 200);
     const refused = await app.api.post(`/routers/${a.id}/history/move`, { target: b.id });
     assert.equal(refused.status, 409);
     assert.equal(refused.data.code, 'history_target_used');
@@ -111,8 +116,8 @@ test('history move: owner moves pieces and settings, source switches off; refusa
     const bAfterDelete = await listStore(app, b.token);
     assert.equal(bAfterDelete.data.enabled, false);
     assert.equal(bAfterDelete.data.pieces.length, 0);
-    assert.equal(bAfterDelete.data.epoch, 10);
-    assert.equal((await putPiece(app, b.token, 'events', today, Buffer.from('x'), { epoch: 10, days: 7 })).status, 409);
+    assert.equal(bAfterDelete.data.epoch, 12);
+    assert.equal((await putPiece(app, b.token, 'events', today, Buffer.from('x'), { epoch: 11, days: 7 })).status, 409);
 
     const movedAgain = await app.api.post(`/routers/${a.id}/history/move`, { target: b.id });
     assert.equal(movedAgain.status, 200);

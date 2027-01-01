@@ -6,7 +6,7 @@ import {
   HISTORY_DAYS, HISTORY_DEFAULT_DAYS, HISTORY_KINDS, HISTORY_MAX_PIECE, HISTORY_MAX_TOTAL,
   historyDayAt, validHistoryDay,
 } from './history.mjs';
-import { isPremium, keepsPremiumData, limitsFor } from './billing.mjs';
+import { getSubscription, isPremium, keepsPremiumData, limitsFor } from './billing.mjs';
 import { queueAlert, checkSustained } from './alerts.mjs';
 import {
   DAY, HOUR, allow, clampInt, clampNum, clampStr, fmtDate, hashToken, httpError,
@@ -423,14 +423,22 @@ function saveHistoryMeta(db, routerId, meta) {
       epoch = excluded.epoch`, routerId, meta.enabled ? 1 : 0, meta.days, meta.epoch);
 }
 
+function historyKeepDays(ctx, user, chosenDays, now) {
+  const keep = keepsPremiumData(ctx, user, now, getSubscription(ctx.db, user.id))
+    ? limitsFor(true) : limitsFor(false);
+  return Math.min(chosenDays, keep.historyDays);
+}
+
 async function listHistoryStore(ctx, req, res, router) {
   if (!router) return fail(res, 401);
   const meta = historyMeta(ctx.db, router.id);
   const pieces = all(ctx.db, `SELECT kind, day, size, sha256, updated, epoch
     FROM history_pieces WHERE router_id = ? ORDER BY day, kind`, router.id);
   const used = pieces.reduce((sum, piece) => sum + piece.size, 0);
+  const user = get(ctx.db, 'SELECT * FROM users WHERE id = ?', router.user_id);
+  const keepDays = historyKeepDays(ctx, user, meta.days, ctx.now());
   return sendJson(res, 200, {
-    enabled: meta.enabled, epoch: meta.epoch, days: meta.days,
+    enabled: meta.enabled, epoch: meta.epoch, days: meta.days, keepDays,
     used, max: HISTORY_MAX_TOTAL, pieces,
   });
 }
@@ -459,6 +467,11 @@ async function putHistoryPiece(ctx, req, res, router, kind, day) {
     const meta = historyMeta(ctx.db, router.id);
     if (!meta.enabled) return { status: 409, body: { ok: false } };
     if (epoch < meta.epoch) return { status: 409, body: { ok: false, epoch: meta.epoch } };
+    const user = get(ctx.db, 'SELECT * FROM users WHERE id = ?', router.user_id);
+    const keepDays = historyKeepDays(ctx, user, days, now);
+    if (day < historyDayAt(now - (keepDays + 2) * DAY)) {
+      return { status: 409, body: { ok: false, code: 'history_day_expired', keepDays } };
+    }
     const existing = get(ctx.db, `SELECT sha256, epoch FROM history_pieces
       WHERE router_id = ? AND kind = ? AND day = ?`, router.id, kind, day);
     if (existing && existing.sha256 === sha256) {
@@ -543,7 +556,7 @@ async function clearHistoryStore(ctx, req, res, router) {
       return { status: 409, body: { ok: false, epoch: meta.epoch } };
     }
     run(ctx.db, 'DELETE FROM history_pieces WHERE router_id = ?', router.id);
-    const epoch = Math.max(meta.epoch, data.epoch);
+    const epoch = Math.max(meta.epoch, data.epoch) + 1;
     saveHistoryMeta(ctx.db, router.id, { enabled: meta.enabled, days: meta.days, epoch });
     return { status: 200, body: { ok: true, epoch } };
   });

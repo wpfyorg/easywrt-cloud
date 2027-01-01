@@ -70,8 +70,8 @@ export function deleteBackupFile(ctx, routerId, backupId) {
 
 export function disableHistoryStoreTx(db, routerId) {
   run(db, 'DELETE FROM history_pieces WHERE router_id = ?', routerId);
-  run(db, `INSERT INTO history_store (router_id, enabled, days, epoch) VALUES (?, 0, ?, 0)
-    ON CONFLICT(router_id) DO UPDATE SET enabled = 0`, routerId, HISTORY_DEFAULT_DAYS);
+  run(db, `INSERT INTO history_store (router_id, enabled, days, epoch) VALUES (?, 0, ?, 1)
+    ON CONFLICT(router_id) DO UPDATE SET enabled = 0, epoch = epoch + 1`, routerId, HISTORY_DEFAULT_DAYS);
 }
 
 export function disableHistoryStore(ctx, routerId) {

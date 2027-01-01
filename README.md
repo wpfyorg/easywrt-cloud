@@ -1,6 +1,6 @@
 # EasyWRT Cloud
 
-A small hosted service for OpenWrt routers running EasyWRT. Routers pair with a code, check in once a minute, upload DNS snapshots and encrypted backups, and receive alerts when they go offline or something looks wrong. When history storage is turned on, routers can also upload encrypted history pieces that the server stores in SQLite and cannot read. The hosted instance runs at [easywrt.bricksgenius.com](https://easywrt.bricksgenius.com); this repository is the whole server and can be self-hosted.
+A small hosted service for OpenWrt routers running EasyWRT. Routers pair with a code, check in once a minute, upload DNS snapshots and encrypted backups, and receive alerts when they go offline or something looks wrong. When history storage is turned on, routers can also upload encrypted history pieces that the server stores in SQLite and cannot read; pieces follow the router's chosen 7, 30 or 90 day limit, capped by the account plan's history retention. The hosted instance runs at [easywrt.bricksgenius.com](https://easywrt.bricksgenius.com); this repository is the whole server and can be self-hosted.
 
 One Node process, one SQLite database, and a plain JavaScript site and console in `public/` that talks to the JSON API under `/app-api`. No framework, no build step, no npm dependencies. Requires Node 22.13 or newer.
 

@@ -526,8 +526,8 @@ function exportData(ctx, user, now) {
     usage: rowsFor(`SELECT * FROM usage WHERE router_id IN (${placeholders}) ORDER BY router_id, period, at`),
     backups: rowsFor(`SELECT * FROM backups WHERE router_id IN (${placeholders}) ORDER BY router_id, id`),
     history_store: rowsFor(`SELECT * FROM history_store WHERE router_id IN (${placeholders}) ORDER BY router_id`),
-    history_pieces: rowsFor(`SELECT * FROM history_pieces WHERE router_id IN (${placeholders}) ORDER BY router_id, kind, day`)
-      .map(({ body, ...rest }) => ({ ...rest, body: Buffer.from(body).toString('base64') })),
+    history_pieces: rowsFor(`SELECT router_id, kind, day, size, sha256, updated, epoch FROM history_pieces
+      WHERE router_id IN (${placeholders}) ORDER BY router_id, kind, day`),
     actions: rowsFor(`SELECT * FROM actions WHERE router_id IN (${placeholders}) ORDER BY router_id, id`).map(action => {
       let args = {};
       try { args = JSON.parse(action.args); } catch { args = {}; }

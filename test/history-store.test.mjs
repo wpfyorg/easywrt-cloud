@@ -58,7 +58,7 @@ test('history store: off by default, settings, auth and validation', async () =>
     const initial = await listStore(app, token);
     assert.equal(initial.status, 200);
     assert.deepEqual(initial.data, {
-      enabled: false, epoch: 0, days: 30, used: 0, max: MAX, pieces: [],
+      enabled: false, epoch: 0, days: 30, keepDays: 30, used: 0, max: MAX, pieces: [],
     });
     assert.equal((await listStore(app, 'a'.repeat(64))).status, 401);
     assert.equal((await app.api.apiGet('/v1/history-store')).status, 401);
@@ -197,8 +197,10 @@ test('history store: another router cannot read or write, clear and delete are s
     assert.equal((await putPiece(app, b.token, 'events', today, Buffer.from('b-data'), { days: 30 })).status, 409);
 
     // B can turn the switch back on and use the same kind and day without touching A.
+    // Its old epoch cannot come back; the epoch raised by delete is required.
     await enableStore(app, b.token, 30);
-    assert.equal((await putPiece(app, b.token, 'events', today, Buffer.from('b-data'), { days: 30 })).status, 200);
+    assert.equal((await putPiece(app, b.token, 'events', today, Buffer.from('b-old'), { epoch: 0, days: 30 })).status, 409);
+    assert.equal((await putPiece(app, b.token, 'events', today, Buffer.from('b-data'), { epoch: 1, days: 30 })).status, 200);
     assert.equal((await getPiece(app, a.token, 'events', today)).text, 'a-data');
     assert.equal((await getPiece(app, b.token, 'events', today)).text, 'b-data');
 
@@ -209,38 +211,48 @@ test('history store: another router cannot read or write, clear and delete are s
     assert.equal((await getPiece(app, b.token, 'events', today)).status, 404);
     assert.equal((await getPiece(app, a.token, 'events', today)).text, 'a-data');
 
-    // Clear with a higher epoch deletes A's pieces, keeps settings and rejects old epochs.
-    assert.equal((await clearStore(app, a.token, { epoch: 2 })).status, 200);
+    // Clear with a higher epoch deletes A's pieces, keeps settings and advances the epoch.
+    const clearA = await clearStore(app, a.token, { epoch: 2 });
+    assert.equal(clearA.status, 200);
+    assert.equal(clearA.data.epoch, 3);
     assert.equal((await getPiece(app, a.token, 'events', today)).status, 404);
     const cleared = await listStore(app, a.token);
     assert.equal(cleared.data.enabled, true);
     assert.equal(cleared.data.days, 7);
-    assert.equal(cleared.data.epoch, 2);
+    assert.equal(cleared.data.epoch, 3);
     assert.deepEqual(cleared.data.pieces, []);
 
-    assert.equal((await clearStore(app, a.token, { epoch: 2 })).status, 200);
-    const staleClear = await clearStore(app, a.token, { epoch: 1 });
+    // Clearing again with the stored epoch is harmless and advances it once more.
+    const clearAgain = await clearStore(app, a.token, { epoch: 3 });
+    assert.equal(clearAgain.status, 200);
+    assert.equal(clearAgain.data.epoch, 4);
+    assert.deepEqual((await listStore(app, a.token)).data.pieces, []);
+    const staleClear = await clearStore(app, a.token, { epoch: 2 });
     assert.equal(staleClear.status, 409);
-    assert.equal(staleClear.data.epoch, 2);
+    assert.equal(staleClear.data.epoch, 4);
     assert.equal((await clearStore(app, a.token, {})).status, 400);
     assert.equal((await clearStore(app, a.token, { epoch: -1 })).status, 400);
 
-    for (const epoch of [0, 1]) {
+    for (const epoch of [0, 2, 3]) {
       const stale = await putPiece(app, a.token, 'events', today, Buffer.from('old'), { epoch, days: 7 });
       assert.equal(stale.status, 409);
-      assert.equal(stale.data.epoch, 2);
+      assert.equal(stale.data.epoch, 4);
     }
-    assert.equal((await putPiece(app, a.token, 'events', today, Buffer.from('new'), { epoch: 2, days: 7 })).status, 200);
-    assert.equal((await listStore(app, a.token)).data.pieces[0].epoch, 2);
+    assert.equal((await putPiece(app, a.token, 'events', today, Buffer.from('new'), { epoch: 4, days: 7 })).status, 200);
+    assert.equal((await listStore(app, a.token)).data.pieces[0].epoch, 4);
 
-    // Delete removes pieces now and switches storage off, keeping days and clear epoch.
+    // Delete removes pieces now, switches storage off and raises the epoch.
     assert.equal((await deleteStore(app, a.token)).status, 200);
     const afterDelete = await listStore(app, a.token);
     assert.equal(afterDelete.data.enabled, false);
     assert.equal(afterDelete.data.days, 7);
-    assert.equal(afterDelete.data.epoch, 2);
+    assert.equal(afterDelete.data.epoch, 5);
     assert.deepEqual(afterDelete.data.pieces, []);
-    assert.equal((await putPiece(app, a.token, 'events', today, Buffer.from('new'), { epoch: 2, days: 7 })).status, 409);
+    assert.equal((await putPiece(app, a.token, 'events', today, Buffer.from('new'), { epoch: 4, days: 7 })).status, 409);
+    // Turning storage back on does not let the deleted epoch upload again.
+    await enableStore(app, a.token, 7);
+    assert.equal((await putPiece(app, a.token, 'events', today, Buffer.from('old-after-delete'), { epoch: 4, days: 7 })).status, 409);
+    assert.equal((await putPiece(app, a.token, 'events', today, Buffer.from('new-after-delete'), { epoch: 5, days: 7 })).status, 200);
     assert.equal((await deleteStore(app, a.token)).status, 200);
     assert.equal((await listStore(app, b.token)).data.pieces.length, 0);
   } finally {
@@ -311,7 +323,7 @@ test('history store: retention uses the server clock while offline, off keeps un
     await enableStore(app, a.token, 7);
     await enableStore(app, b.token, 90);
 
-    const oldDay = shiftDay(today, -10);
+    const oldDay = shiftDay(today, -8);
     const midDay = shiftDay(today, -6);
     assert.equal((await putPiece(app, a.token, 'events', today, Buffer.from('today'), { days: 7 })).status, 200);
     assert.equal((await putPiece(app, a.token, 'states', midDay, Buffer.from('mid'), { days: 7 })).status, 200);
@@ -326,7 +338,7 @@ test('history store: retention uses the server clock while offline, off keeps un
 
     // A shorter limit applies to already stored pieces too.
     const twenty = shiftDay(today, -20);
-    assert.equal((await putPiece(app, a.token, 'events', twenty, Buffer.from('twenty'), { days: 7 })).status, 200);
+    assert.equal((await putPiece(app, a.token, 'events', twenty, Buffer.from('twenty'), { days: 30 })).status, 200);
     assert.equal((await setSettings(app, a.token, { days: 7 })).status, 200);
     dailyTick(app.ctx, app.now);
     assert.equal((await listStore(app, a.token)).data.pieces.length, 2);
@@ -436,14 +448,15 @@ test('history store: clear during an upload wins and the partial upload is refus
       await new Promise(resolve => setTimeout(resolve, 50));
       const cleared = await clearStore(app, router.token, { epoch: 5 });
       assert.equal(cleared.status, 200);
+      assert.equal(cleared.data.epoch, 6);
     });
     const result = await upload;
     assert.equal(result.status, 409);
-    assert.equal(JSON.parse(result.text).epoch, 5);
+    assert.equal(JSON.parse(result.text).epoch, 6);
     const listed = await listStore(app, router.token);
-    assert.equal(listed.data.epoch, 5);
+    assert.equal(listed.data.epoch, 6);
     assert.deepEqual(listed.data.pieces, []);
-    assert.equal((await putPiece(app, router.token, 'states', today, Buffer.from('fresh'), { epoch: 5, days: 30 })).status, 200);
+    assert.equal((await putPiece(app, router.token, 'states', today, Buffer.from('fresh'), { epoch: 6, days: 30 })).status, 200);
   } finally {
     await app.close();
   }
@@ -514,6 +527,8 @@ test('history store: existing database gets the new tables at start, privacy men
   try {
     const privacy = await app.api.get('/public/js/marketing.js');
     assert.match(privacy.text, /Encrypted history pieces uploaded by the router when history storage is on/);
+    assert.match(privacy.text, /7 days on Free and 365 days on Premium/);
+    assert.match(privacy.text, /extra history pieces are kept for 14 days/);
   } finally {
     await app.close();
   }
@@ -566,6 +581,98 @@ test('history store: the list query does not read encrypted bodies', async () =>
     } finally {
       app.ctx.db.setAuthorizer(null);
     }
+  } finally {
+    await app.close();
+  }
+});
+
+test('history store: plan limit caps keepDays, cleanup and old-day uploads', async () => {
+  const app = await startApp();
+  try {
+    const router = await pairedRouter(app, 'owner@example.com');
+    const token = router.token;
+    const today = dayAt(app.now);
+    await enableStore(app, token, 90);
+    let listed = await listStore(app, token);
+    assert.equal(listed.data.days, 90);
+    assert.equal(listed.data.keepDays, 90);
+
+    // Backfill inside the premium limit stays allowed.
+    const twenty = shiftDay(today, -20);
+    assert.equal((await putPiece(app, token, 'events', twenty, Buffer.from('old'), { days: 90 })).status, 200);
+    const six = shiftDay(today, -6);
+    assert.equal((await putPiece(app, token, 'states', six, Buffer.from('keep'), { days: 90 })).status, 200);
+
+    // After the trial and grace, Free caps retention at 7 days.
+    const user = app.ctx.db.prepare('SELECT id FROM users WHERE email = ?').get('owner@example.com');
+    app.ctx.db.prepare('UPDATE users SET trial_end = ? WHERE id = ?').run(app.now - 30 * DAY, user.id);
+    listed = await listStore(app, token);
+    assert.equal(listed.data.days, 90);
+    assert.equal(listed.data.keepDays, 7);
+    dailyTick(app.ctx, app.now);
+    listed = await listStore(app, token);
+    assert.deepEqual(listed.data.pieces.map(piece => piece.day), [six]);
+
+    // Old days are refused with their own code; inside the limit plus slack is allowed.
+    const refused = await putPiece(app, token, 'events', shiftDay(today, -10), Buffer.from('too-old'), { days: 90 });
+    assert.equal(refused.status, 409);
+    assert.equal(refused.data.code, 'history_day_expired');
+    assert.equal(refused.data.keepDays, 7);
+    assert.equal((await putPiece(app, token, 'events', shiftDay(today, -9), Buffer.from('slack'), { days: 90 })).status, 200);
+    assert.equal((await putPiece(app, token, 'events', shiftDay(today, -7), Buffer.from('backfill'), { days: 90 })).status, 200);
+  } finally {
+    await app.close();
+  }
+});
+
+test('history store: Premium grace keeps the higher limit until it ends', async () => {
+  const app = await startApp();
+  try {
+    const router = await pairedRouter(app, 'owner@example.com');
+    const token = router.token;
+    const today = dayAt(app.now);
+    await enableStore(app, token, 90);
+    const user = app.ctx.db.prepare('SELECT id FROM users WHERE email = ?').get('owner@example.com');
+    app.ctx.db.prepare('UPDATE users SET trial_end = ? WHERE id = ?').run(app.now - 40 * DAY, user.id);
+    app.ctx.db.prepare(`INSERT INTO subscriptions (user_id, plan, status, period_end, updated)
+      VALUES (?, 'yearly', 'active', ?, ?)`).run(user.id, app.now - 5 * DAY, app.now);
+    const old = shiftDay(today, -20);
+    assert.equal((await putPiece(app, token, 'events', old, Buffer.from('old'), { days: 90 })).status, 200);
+    let listed = await listStore(app, token);
+    assert.equal(listed.data.keepDays, 90);
+    dailyTick(app.ctx, app.now);
+    assert.equal((await listStore(app, token)).data.pieces.length, 1);
+
+    // After the 14-day grace, the yearly account drops to Free retention.
+    app.ctx.db.prepare('UPDATE subscriptions SET period_end = ? WHERE user_id = ?').run(app.now - 20 * DAY, user.id);
+    listed = await listStore(app, token);
+    assert.equal(listed.data.keepDays, 7);
+    dailyTick(app.ctx, app.now);
+    assert.deepEqual((await listStore(app, token)).data.pieces, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('history store: account export lists piece metadata without bodies', async () => {
+  const app = await startApp();
+  try {
+    const router = await pairedRouter(app, 'owner@example.com');
+    const today = dayAt(app.now);
+    await enableStore(app, router.token, 30);
+    const body = Buffer.from('secret-history-body');
+    const put = await putPiece(app, router.token, 'events', today, body, { days: 30 });
+    assert.equal(put.status, 200);
+    const exp = await app.api.get('/account/export');
+    assert.equal(exp.status, 200);
+    const data = JSON.parse(exp.text);
+    assert.deepEqual(data.history_pieces, [{
+      router_id: router.id, kind: 'events', day: today, size: body.length,
+      sha256: put.data.sha256, updated: app.now, epoch: 0,
+    }]);
+    assert.equal('body' in data.history_pieces[0], false);
+    assert.equal(exp.text.includes('secret-history-body'), false);
+    assert.equal(exp.text.includes(body.toString('base64')), false);
   } finally {
     await app.close();
   }
