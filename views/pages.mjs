@@ -475,7 +475,7 @@ ${routers.length ? `<ul class="router-list">${items}</ul>` : `<div class="empty"
 }
 
 export function pageRouterDetail({
-  user, router, now, premium, range, rangeOptions, charts, devices, dns, backups, actions, error, notice,
+  user, router, now, premium, range, rangeOptions, charts, devices, dns, backups, actions, history, otherRouters, error, notice,
 }) {
   const online = router.last_seen && now - router.last_seen < 300;
   const ranges = rangeOptions.map(option => option.allowed
@@ -535,6 +535,19 @@ ${actionRows ? `<table class="table">
   <tbody>${actionRows}</tbody>
 </table>` : ''}` : `<p class="muted">Remote actions are available on Premium.</p>`;
 
+  const historyLine = `<p class="meta">History storage: ${history.enabled ? 'On' : 'Off'} · ${esc(fmtBytes(history.used))} of ${esc(fmtBytes(history.max))} · last update ${history.updated ? esc(fmtDate(history.updated)) : 'never'}</p>`;
+  const targetOptions = otherRouters.map(other => `<option value="${other.id}">${esc(other.name || `Router ${other.id}`)}</option>`).join('');
+  const historyControls = history.count > 0 ? `<div class="settings">
+  ${otherRouters.length ? `<form method="post" action="/routers/${router.id}/history/move" class="inline-form" data-confirm="Move saved history to the selected router? This router will no longer have it.">
+    <label for="history-target">Move saved history to another router</label>
+    <select id="history-target" name="target">${targetOptions}</select>
+    <button type="submit">Move saved history</button>
+  </form>` : '<p class="muted">Pair another router to move saved history to it.</p>'}
+  <form method="post" action="/routers/${router.id}/history/delete" data-confirm="Delete all saved history for this router? This cannot be undone.">
+    <button type="submit" class="danger">Delete saved history</button>
+  </form>
+</div>` : '';
+
   const body = `<p class="back"><a href="/routers">Routers</a></p>
 <h1>${esc(router.name || `Router ${router.id}`)}</h1>
 ${notices(notice, error)}
@@ -544,6 +557,10 @@ ${notices(notice, error)}
 <h2>History</h2>
 <nav class="ranges" aria-label="History range">${ranges}</nav>
 <div class="charts">${chartBlocks}</div>
+
+<h2>History storage</h2>
+${historyLine}
+${historyControls}
 
 <h2>Actions</h2>
 ${actionsSection}

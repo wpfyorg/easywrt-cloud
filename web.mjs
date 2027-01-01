@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { timingSafeEqual } from 'node:crypto';
-import { all, get, run, tx, deleteRouter, deleteHistoryPieces } from './db.mjs';
+import { all, get, run, tx, deleteRouter, deleteHistoryPieces, moveHistory } from './db.mjs';
+import { HISTORY_DEFAULT_DAYS, HISTORY_MAX_TOTAL } from './history.mjs';
 import {
   isPremium, limitsFor, billingState, getSubscription, lifetimeSold, LIFETIME_CAP,
   createCheckoutUrl, verifyDodoSignature, applyDodoEvent, PLANS,
@@ -20,6 +21,8 @@ const MSG = {
   paired: 'Router approved. It connects within a few seconds.',
   disconnected: 'Router disconnected and its data deleted.',
   renamed: 'Router renamed.',
+  history_moved: 'Saved history moved to this router.',
+  history_deleted: 'Saved history deleted.',
   action: 'Action queued for the router.',
   rules: 'Alert rules saved.',
   telegram: 'Open the Telegram link below to finish connecting.',
@@ -31,6 +34,8 @@ const ERR = {
   bad_action: 'That action or its arguments are not valid.',
   premium: 'Remote actions are available on Premium.',
   bad_name: 'Enter a router name.',
+  bad_history_target: 'Choose another router.',
+  history_target_used: 'This router already has saved history. Delete its saved history first, then move the other router\'s history here.',
   bad_discord: 'Enter a Discord webhook URL from discord.com.',
   discord_failed: 'Discord did not accept the test message. Check the webhook URL.',
   discord_limit: 'Too many Discord tests. Try again in an hour.',
@@ -358,11 +363,21 @@ function renderRouterDetail(ctx, res, user, router, options = {}, status = 200) 
   const dns = dnsHistory(db, router.id, Math.min(selected.days, limitsFor(premium).historyDays), now);
   const backups = all(db, 'SELECT * FROM backups WHERE router_id = ? ORDER BY id DESC LIMIT 30', router.id);
   const actions = all(db, 'SELECT * FROM actions WHERE router_id = ? ORDER BY id DESC LIMIT 10', router.id);
+  const storeRow = get(db, 'SELECT enabled, days, epoch FROM history_store WHERE router_id = ?', router.id);
+  const stats = get(db, `SELECT count(*) AS count, coalesce(sum(size), 0) AS used, max(updated) AS updated
+    FROM history_pieces WHERE router_id = ?`, router.id);
+  const history = {
+    enabled: storeRow ? storeRow.enabled === 1 : false,
+    days: storeRow ? storeRow.days : HISTORY_DEFAULT_DAYS,
+    epoch: storeRow ? storeRow.epoch : 0,
+    count: stats.count, used: stats.used, updated: stats.updated, max: HISTORY_MAX_TOTAL,
+  };
+  const otherRouters = all(db, 'SELECT id, name FROM routers WHERE user_id = ? AND id != ? ORDER BY id', user.id, router.id);
   const notice = options.notice ?? null;
   const error = options.error ?? null;
   const html = pages.pageRouterDetail({
     user, router, now, premium, range: selected.value, rangeOptions, charts, devices, dns,
-    backups, actions, error, notice,
+    backups, actions, history, otherRouters, error, notice,
   });
   sendHtml(res, status, html);
 }
@@ -399,6 +414,22 @@ async function handleRouterPost(ctx, req, res, user, router, action) {
   if (action === 'delete') {
     deleteRouter(ctx, router.id);
     return redirect(res, '/routers?msg=disconnected');
+  }
+  if (action === 'history/delete') {
+    deleteHistoryPieces(ctx, router.id);
+    return redirect(res, `/routers/${router.id}?msg=history_deleted`);
+  }
+  if (action === 'history/move') {
+    const form = await formBody(req);
+    const targetId = Number(form.get('target'));
+    if (!Number.isSafeInteger(targetId) || targetId <= 0 || targetId === router.id) {
+      return redirect(res, `/routers/${router.id}?err=bad_history_target`);
+    }
+    const target = getRouter(db, user, targetId);
+    if (!target) return sendHtml(res, 404, pages.pageNotFound(user));
+    const result = moveHistory(ctx, user.id, router.id, target.id);
+    if (!result.ok) return redirect(res, `/routers/${target.id}?err=history_target_used`);
+    return redirect(res, `/routers/${target.id}?msg=history_moved`);
   }
   return redirect(res, '/routers');
 }
@@ -667,7 +698,7 @@ export async function handleWeb(ctx, req, res, url) {
     }
   }
 
-  const routerPostMatch = /^\/routers\/(\d+)\/(actions|rename|delete)$/.exec(path);
+  const routerPostMatch = /^\/routers\/(\d+)\/(actions|rename|delete|history\/move|history\/delete)$/.exec(path);
   if (method === 'POST' && routerPostMatch) {
     if (!pageUser) return redirect(res, '/login?next=/routers');
     const router = getRouter(db, pageUser, Number(routerPostMatch[1]));
