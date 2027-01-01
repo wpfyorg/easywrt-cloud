@@ -172,7 +172,7 @@ const FAQS = [
   },
   {
     q: 'Where is my data stored?',
-    a: 'On our server in Ashburn, United States. If you self-host, it stays wherever you run it. You can export or delete everything from the Account page.'
+    a: 'On our server in Ashburn, United States. If you self-host, it stays wherever you run it. You can export your account data or delete everything from the Account page.'
   },
   {
     q: 'Do I need a credit card to test?',
@@ -701,7 +701,7 @@ function renderSecurity() {
         <div class="trust-card"><span class="trust-icon">${icon('zap')}</span><h3>A fixed list of actions</h3><p>Speed test, backup, Wi-Fi restart, AdGuard pause and reboot. The router checks each request itself and refuses anything else.</p></div>
         <div class="trust-card"><span class="trust-icon">${icon('database')}</span><h3>Encrypted backups</h3><p>Backups are encrypted with your passphrase before upload. The server stores a blob it cannot read. Lose the passphrase and the backup is unrecoverable.</p></div>
         <div class="trust-card"><span class="trust-icon">${icon('list')}</span><h3>DNS names are your choice</h3><p>Routers send lookup totals by default. Domain names can reveal browsing habits, so they are sent only if you turn that on. We never receive which device made a lookup.</p></div>
-        <div class="trust-card"><span class="trust-icon">${icon('download')}</span><h3>Export and delete</h3><p>Download everything we hold as JSON, remove a router, or delete the whole account from the Account page.</p></div>
+        <div class="trust-card"><span class="trust-icon">${icon('download')}</span><h3>Export and delete</h3><p>Download your account data as JSON, remove a router, or delete the whole account from the Account page.</p></div>
         <div class="trust-card"><span class="trust-icon">${icon('github')}</span><h3>Open-source server</h3><p>The cloud application is open source under AGPL-3.0. You can audit the code or self-host the same server on your own hardware.</p></div>
       </div>
     </div>
@@ -822,7 +822,7 @@ function renderPrivacy() {
     ['Who processes it', '<p>Data is stored in Oracle Cloud US East (Ashburn). Cloudflare carries traffic to the service. Resend delivers email. Dodo Payments handles payments as merchant of record. Telegram or Discord deliver alerts if you connect them.</p>'],
     ['How long we keep it', '<p>Raw readings are kept for 7 days. Hourly readings, devices and DNS history are kept for 7 days on Free and 365 days on Premium. Data usage totals are kept for 400 days. We keep the latest backup per router on Free and the latest 30 on Premium. Encrypted history pieces are kept for 7, 30 or 90 days as chosen on the router, but never longer than the plan\'s history retention: 7 days on Free and 365 days on Premium. After Premium ends, extra history pieces are kept for 14 days and then deleted.</p>'],
     ['Cookies', '<p>We set one cookie, which keeps you signed in for 30 days. We do not use advertising or analytics cookies.</p>'],
-    ['Your choices', '<p>You can export everything as JSON or delete your account on the Account page. A deleted account and its data are removed by a cleanup that runs once a day. Removing a router deletes its history, backups and alerts straight away. Copies in our server backups expire on their own schedule. Each kind of upload can also be turned off on the router.</p>'],
+    ['Your choices', '<p>You can export your account data as JSON or delete your account on the Account page. The export lists encrypted backups and saved history without their contents. A deleted account and its data are removed by a cleanup that runs once a day. Removing a router deletes its history, backups and alerts straight away. Copies in our server backups expire on their own schedule. Each kind of upload can also be turned off on the router.</p>'],
     ['Contact', `<p>For privacy questions, <a href="${GITHUB_CLOUD}" target="_blank" rel="noopener noreferrer">open an issue on GitHub</a>. Do not include personal details in a public issue.</p>`]
   ]);
 }

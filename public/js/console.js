@@ -491,7 +491,7 @@ function renderAccount() {
   </section>`;
   const row = (title, text, control) => `<div class="data-action-row"><div class="data-action-main"><strong>${title}</strong><span>${text}</span></div>${control}</div>`;
   const data = panel('Your data', '', `<div class="data-actions">
-    ${row('Download everything', 'Routers, readings, DNS history, alerts and settings as one JSON file.', `<a class="btn btn-outline-dark btn-sm" href="/account/export" download>${icon('download')} JSON</a>`)}
+    ${row('Download account data', 'Routers, readings, DNS history, alerts and settings as one JSON file. Encrypted backups and saved history are listed without their contents.', `<a class="btn btn-outline-dark btn-sm" href="/account/export" download>${icon('download')} JSON</a>`)}
     ${row('Privacy and terms', 'What we store, where, and for how long.', `<div class="data-action-buttons"><a class="btn btn-outline-dark btn-sm" href="/privacy">Privacy</a><a class="btn btn-outline-dark btn-sm" href="/terms">Terms</a></div>`)}
     ${row('Delete account', 'Signs you out now and deletes all routers, history and backups within a day.', '<button type="button" class="btn btn-danger-outline btn-sm" data-action="open-delete-account">Delete account</button>')}
   </div>`);
