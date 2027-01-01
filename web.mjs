@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { all, get, run, tx, deleteRouter } from './db.mjs';
+import { all, get, run, tx, deleteRouter, disableHistoryStoreTx, moveHistory } from './db.mjs';
+import { HISTORY_DEFAULT_DAYS, HISTORY_MAX_TOTAL } from './history.mjs';
 import {
   isPremium, limitsFor, billingState, getSubscription, lifetimeSold, LIFETIME_CAP,
   createCheckoutUrl, verifyDodoSignature, applyDodoEvent,
@@ -216,6 +217,18 @@ function pairApprove(ctx, res, user, data) {
 }
 
 /* ---------------- Console data ---------------- */
+function historySummary(db, routerId) {
+  const row = get(db, 'SELECT enabled, days, epoch FROM history_store WHERE router_id = ?', routerId);
+  const stats = get(db, `SELECT count(*) AS count, coalesce(sum(size), 0) AS used, max(updated) AS updated
+    FROM history_pieces WHERE router_id = ?`, routerId);
+  return {
+    enabled: row ? row.enabled === 1 : false,
+    days: row ? row.days : HISTORY_DEFAULT_DAYS,
+    epoch: row ? row.epoch : 0,
+    count: stats.count, used: stats.used, updated: stats.updated, max: HISTORY_MAX_TOTAL,
+  };
+}
+
 function routerJson(db, router, now) {
   const last = get(db, 'SELECT * FROM samples WHERE router_id = ? ORDER BY at DESC LIMIT 1', router.id);
   return {
@@ -267,7 +280,7 @@ function stateJson(ctx, user) {
       checkout: Object.keys(products).filter(key => products[key]),
       lifetime_left: Math.max(0, LIFETIME_CAP - lifetimeSold(db)),
     },
-    routers: all(db, 'SELECT * FROM routers WHERE user_id = ? ORDER BY id', user.id).map(r => routerJson(db, r, now)),
+    routers: all(db, 'SELECT * FROM routers WHERE user_id = ? ORDER BY id', user.id).map(r => ({ ...routerJson(db, r, now), history: historySummary(db, r.id) })),
     devices: mine('SELECT router_id, mac, name, first_seen, last_seen FROM devices WHERE MINE ORDER BY last_seen DESC LIMIT 500'),
     backups: mine('SELECT id, router_id, at, size FROM backups WHERE MINE ORDER BY at DESC, id DESC'),
     alerts: mine(`SELECT id, router_id, kind, at, detail, resolved FROM alert_events
@@ -332,6 +345,20 @@ async function routerChange(ctx, res, user, router, action, data) {
   } else if (action === 'reporting') {
     if (typeof data.paused !== 'boolean') return fail(res, 400, 'bad_request', 'Bad request.');
     run(db, 'UPDATE routers SET paused = ? WHERE id = ?', data.paused ? 1 : 0, router.id);
+  } else if (action === 'history/delete') {
+    tx(db, () => disableHistoryStoreTx(db, router.id));
+  } else if (action === 'history/move') {
+    const targetId = Number(data.target);
+    if (!Number.isSafeInteger(targetId) || targetId <= 0 || targetId === router.id) {
+      return fail(res, 400, 'bad_history_target', 'Choose another router.');
+    }
+    const target = getRouter(db, user, targetId);
+    if (!target) return fail(res, 404, 'router', 'That router is not in your account.');
+    const result = moveHistory(ctx, user.id, router.id, target.id);
+    if (!result.ok) {
+      return fail(res, 409, 'history_target_used', 'This router already has saved history. Delete its saved history first, then move the other router’s history here.');
+    }
+    return sendJson(res, 200, { ok: true, target: target.id });
   } else {
     deleteRouter(ctx, router.id);
   }
@@ -442,7 +469,7 @@ async function handleAppApi(ctx, req, res, url) {
       return sendJson(res, 200, { ok: true, url: portal });
     }
   }
-  const routerMatch = /^\/routers\/(\d+)\/(metrics|actions|rename|reporting|delete)$/.exec(path);
+  const routerMatch = /^\/routers\/(\d+)\/(metrics|actions|rename|reporting|delete|history\/move|history\/delete)$/.exec(path);
   if (routerMatch && post === (routerMatch[2] !== 'metrics')) {
     const router = getRouter(db, user, Number(routerMatch[1]));
     if (!router) return fail(res, 404, 'router', 'That router is not in your account.');
@@ -455,7 +482,12 @@ async function handleAppApi(ctx, req, res, url) {
     if (alertMatch) return alertChange(ctx, res, user, alertMatch[1], data);
     if (path === '/checkout') return checkout(ctx, res, user, data);
     if (path === '/account/delete') {
+      const routerIds = all(db, 'SELECT id FROM routers WHERE user_id = ?', user.id).map(row => row.id);
       tx(db, () => {
+        for (const routerId of routerIds) {
+          run(db, 'DELETE FROM history_pieces WHERE router_id = ?', routerId);
+          run(db, 'DELETE FROM history_store WHERE router_id = ?', routerId);
+        }
         run(db, 'UPDATE users SET deleted = ? WHERE id = ?', ctx.now(), user.id);
         run(db, 'DELETE FROM sessions WHERE user_id = ?', user.id);
         run(db, 'DELETE FROM login_tokens WHERE user_id = ?', user.id);
@@ -493,6 +525,9 @@ function exportData(ctx, user, now) {
     snapshots,
     usage: rowsFor(`SELECT * FROM usage WHERE router_id IN (${placeholders}) ORDER BY router_id, period, at`),
     backups: rowsFor(`SELECT * FROM backups WHERE router_id IN (${placeholders}) ORDER BY router_id, id`),
+    history_store: rowsFor(`SELECT * FROM history_store WHERE router_id IN (${placeholders}) ORDER BY router_id`),
+    history_pieces: rowsFor(`SELECT router_id, kind, day, size, sha256, updated, epoch FROM history_pieces
+      WHERE router_id IN (${placeholders}) ORDER BY router_id, kind, day`),
     actions: rowsFor(`SELECT * FROM actions WHERE router_id IN (${placeholders}) ORDER BY router_id, id`).map(action => {
       let args = {};
       try { args = JSON.parse(action.args); } catch { args = {}; }

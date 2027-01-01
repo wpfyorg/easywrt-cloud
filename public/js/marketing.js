@@ -172,7 +172,7 @@ const FAQS = [
   },
   {
     q: 'Where is my data stored?',
-    a: 'On our server in Ashburn, United States. If you self-host, it stays wherever you run it. You can export or delete everything from the Account page.'
+    a: 'On our server in Ashburn, United States. If you self-host, it stays wherever you run it. You can export your account data or delete everything from the Account page.'
   },
   {
     q: 'Do I need a credit card to test?',
@@ -657,6 +657,7 @@ function renderSecurity() {
     ['DNS history', 'Lookup totals; domain names only if you turn them on', '7 days on Free · 1 year on Premium'],
     ['Data usage', 'Router totals for each accounting period', '400 days'],
     ['Encrypted backups', 'A file we cannot read, plus its size and time', 'Latest 1 on Free · 30 on Premium'],
+    ['Encrypted history storage', 'Encrypted history pieces uploaded by the router when history storage is on, plus their size, time and checksum; we cannot read the pieces', '7 days on Free · up to 90 days on Premium as chosen · 14-day grace after Premium ends · or deleted sooner'],
     ['Actions and alerts', 'What was requested or raised, when, and the outcome', 'Alerts for 1 year · actions until the router is removed']
   ].map(([name, includes, keep]) => `<tr><td>${esc(name)}</td><td>${esc(includes)}</td><td>${esc(keep)}</td></tr>`).join('');
 
@@ -700,7 +701,7 @@ function renderSecurity() {
         <div class="trust-card"><span class="trust-icon">${icon('zap')}</span><h3>A fixed list of actions</h3><p>Speed test, backup, Wi-Fi restart, AdGuard pause and reboot. The router checks each request itself and refuses anything else.</p></div>
         <div class="trust-card"><span class="trust-icon">${icon('database')}</span><h3>Encrypted backups</h3><p>Backups are encrypted with your passphrase before upload. The server stores a blob it cannot read. Lose the passphrase and the backup is unrecoverable.</p></div>
         <div class="trust-card"><span class="trust-icon">${icon('list')}</span><h3>DNS names are your choice</h3><p>Routers send lookup totals by default. Domain names can reveal browsing habits, so they are sent only if you turn that on. We never receive which device made a lookup.</p></div>
-        <div class="trust-card"><span class="trust-icon">${icon('download')}</span><h3>Export and delete</h3><p>Download everything we hold as JSON, remove a router, or delete the whole account from the Account page.</p></div>
+        <div class="trust-card"><span class="trust-icon">${icon('download')}</span><h3>Export and delete</h3><p>Download your account data as JSON, remove a router, or delete the whole account from the Account page.</p></div>
         <div class="trust-card"><span class="trust-icon">${icon('github')}</span><h3>Open-source server</h3><p>The cloud application is open source under AGPL-3.0. You can audit the code or self-host the same server on your own hardware.</p></div>
       </div>
     </div>
@@ -727,7 +728,7 @@ function renderSecurity() {
           <span class="privacy-note-icon privacy-note-icon--warn">${icon('shield-lock')}</span>
           <span class="privacy-note-tag">Threat model</span>
           <strong>What a compromised server could do</strong>
-          <p>Read stored readings and DNS history, and queue actions from the fixed list to paired routers. It could not read the contents of encrypted backups or route your internet traffic through the service.</p>
+          <p>Read stored readings and DNS history, and queue actions from the fixed list to paired routers. It could not read the contents of encrypted backups or encrypted history pieces, or route your internet traffic through the service.</p>
         </article>
         <article class="privacy-note">
           <span class="privacy-note-icon privacy-note-icon--key">${icon('key')}</span>
@@ -804,7 +805,7 @@ function legalPage(title, lede, sections) {
 
 function renderTerms() {
   return legalPage('Terms of service', 'EasyWRT Cloud is an optional hosted service for routers running EasyWRT. By creating an account you agree to these terms.', [
-    ['The service', '<p>The service stores router readings, DNS history, encrypted backups and alerts, and can queue a fixed set of remote actions to your router. The router keeps working without an account. We aim to keep the service available but provide it as is, without warranty. Do not rely on it as your only backup or monitoring.</p>'],
+    ['The service', '<p>The service stores router readings, DNS history, encrypted backups, encrypted history pieces and alerts, and can queue a fixed set of remote actions to your router. The router keeps working without an account. We aim to keep the service available but provide it as is, without warranty. Do not rely on it as your only backup or monitoring.</p>'],
     ['Accounts', '<p>You sign in with a link sent to your email address, so keep that mailbox and your router pairing codes secure. Approve only routers you control.</p>'],
     ['Community testing', '<p>Accounts that sign in during community testing receive Premium at no charge and keep it for the life of the service. Features may change or pause while we test.</p>'],
     ['Acceptable use', '<p>Do not use the service to upload unlawful content, attack other systems, or interfere with the service. We may suspend accounts that do.</p>'],
@@ -817,11 +818,11 @@ function renderTerms() {
 
 function renderPrivacy() {
   return legalPage('Privacy policy', 'What the hosted EasyWRT Cloud service stores, who processes it, and how to remove it.', [
-    ['What we store', '<ul><li>Your email address, used to sign in and send alerts, and whether you joined during community testing.</li><li>Router details: name, model, EasyWRT version, uptime, pairing time and last check-in time.</li><li>Readings sent by the router: CPU, memory, temperature, throughput, connected client count, internet status, latency and loss.</li><li>Data usage totals for each accounting period.</li><li>Device names, MAC addresses and traffic totals, when device reporting is on.</li><li>DNS lookup totals. Domain names are stored only if you turn on domain uploads on the router.</li><li>Encrypted configuration backups. The passphrase stays on the router, so we cannot read them.</li><li>Alert channels you connect (Telegram chat ID or Discord webhook URL), alert history and remote actions.</li><li>Subscription and payment status from Dodo Payments, if you buy a plan. Card details never reach our server.</li></ul>'],
+    ['What we store', '<ul><li>Your email address, used to sign in and send alerts, and whether you joined during community testing.</li><li>Router details: name, model, EasyWRT version, uptime, pairing time and last check-in time.</li><li>Readings sent by the router: CPU, memory, temperature, throughput, connected client count, internet status, latency and loss.</li><li>Data usage totals for each accounting period.</li><li>Device names, MAC addresses and traffic totals, when device reporting is on.</li><li>DNS lookup totals. Domain names are stored only if you turn on domain uploads on the router.</li><li>Encrypted configuration backups. The passphrase stays on the router, so we cannot read them.</li><li>Encrypted history pieces uploaded by the router when history storage is on, plus their size, time and checksum. The passphrase stays on the router, so we cannot read them.</li><li>Alert channels you connect (Telegram chat ID or Discord webhook URL), alert history and remote actions.</li><li>Subscription and payment status from Dodo Payments, if you buy a plan. Card details never reach our server.</li></ul>'],
     ['Who processes it', '<p>Data is stored in Oracle Cloud US East (Ashburn). Cloudflare carries traffic to the service. Resend delivers email. Dodo Payments handles payments as merchant of record. Telegram or Discord deliver alerts if you connect them.</p>'],
-    ['How long we keep it', '<p>Raw readings are kept for 7 days. Hourly readings, devices and DNS history are kept for 7 days on Free and 365 days on Premium. Data usage totals are kept for 400 days. We keep the latest backup per router on Free and the latest 30 on Premium. After Premium ends, extra data is kept for 14 days and then deleted.</p>'],
+    ['How long we keep it', '<p>Raw readings are kept for 7 days. Hourly readings, devices and DNS history are kept for 7 days on Free and 365 days on Premium. Data usage totals are kept for 400 days. We keep the latest backup per router on Free and the latest 30 on Premium. Encrypted history pieces are kept for 7, 30 or 90 days as chosen on the router, but never longer than the plan\'s history retention: 7 days on Free and 365 days on Premium. After Premium ends, extra history pieces are kept for 14 days and then deleted.</p>'],
     ['Cookies', '<p>We set one cookie, which keeps you signed in for 30 days. We do not use advertising or analytics cookies.</p>'],
-    ['Your choices', '<p>You can export everything as JSON or delete your account on the Account page. A deleted account and its data are removed by a cleanup that runs once a day. Removing a router deletes its history, backups and alerts straight away. Copies in our server backups expire on their own schedule. Each kind of upload can also be turned off on the router.</p>'],
+    ['Your choices', '<p>You can export your account data as JSON or delete your account on the Account page. The export lists encrypted backups and saved history without their contents. A deleted account and its data are removed by a cleanup that runs once a day. Removing a router deletes its history, backups and alerts straight away. Copies in our server backups expire on their own schedule. Each kind of upload can also be turned off on the router.</p>'],
     ['Contact', `<p>For privacy questions, <a href="${GITHUB_CLOUD}" target="_blank" rel="noopener noreferrer">open an issue on GitHub</a>. Do not include personal details in a public issue.</p>`]
   ]);
 }

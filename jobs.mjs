@@ -2,6 +2,7 @@ import { all, run, tx, deleteRouter, deleteBackupFile } from './db.mjs';
 import { keepsPremiumData, limitsFor, getSubscription } from './billing.mjs';
 import { deliverPendingAlerts, runOfflineChecks, checkBackupMissing } from './alerts.mjs';
 import { DAY } from './util.mjs';
+import { HISTORY_DEFAULT_DAYS, historyDayStartMs } from './history.mjs';
 
 export async function minuteTick(ctx, now = ctx.now()) {
   const db = ctx.db;
@@ -41,9 +42,31 @@ function purgeUser(ctx, userId, routerIds) {
   run(db, 'DELETE FROM users WHERE id = ?', userId);
 }
 
+function expireHistoryPieces(ctx, now, allowedByRouter) {
+  const db = ctx.db;
+  const rows = all(db, `SELECT p.router_id, p.kind, p.day, p.updated,
+      r.id AS existing_router, coalesce(s.days, ?) AS days
+    FROM history_pieces p
+    LEFT JOIN routers r ON r.id = p.router_id
+    LEFT JOIN history_store s ON s.router_id = p.router_id`, HISTORY_DEFAULT_DAYS);
+  const expired = rows.filter(row => {
+    if (row.existing_router === null) return row.updated <= now - 30 * DAY;
+    const allowed = allowedByRouter.get(row.router_id) ?? limitsFor(false).historyDays;
+    return historyDayStartMs(row.day) / 1000 < now - Math.min(row.days, allowed) * DAY;
+  });
+  if (!expired.length) return;
+  tx(db, () => {
+    for (const row of expired) {
+      run(db, `DELETE FROM history_pieces WHERE router_id = ? AND kind = ? AND day = ?`,
+        row.router_id, row.kind, row.day);
+    }
+  });
+}
+
 export function dailyTick(ctx, now = ctx.now()) {
   const db = ctx.db;
   const users = all(db, 'SELECT * FROM users');
+  const allowedHistoryDays = new Map();
   for (const user of users) {
     const routerIds = all(db, 'SELECT id FROM routers WHERE user_id = ?', user.id).map(row => row.id);
     if (user.deleted) {
@@ -55,6 +78,7 @@ export function dailyTick(ctx, now = ctx.now()) {
     const keep = keepsPremiumData(ctx, user, now, sub) ? limitsFor(true) : limitsFor(false);
     const cutoff = now - keep.historyDays * DAY;
     for (const routerId of routerIds) {
+      allowedHistoryDays.set(routerId, keep.historyDays);
       run(db, 'DELETE FROM samples_hourly WHERE router_id = ? AND hour < ?', routerId, cutoff);
       run(db, 'DELETE FROM device_traffic WHERE router_id = ? AND hour < ?', routerId, cutoff);
       run(db, 'DELETE FROM snapshots WHERE router_id = ? AND at < ?', routerId, cutoff);
@@ -66,6 +90,7 @@ export function dailyTick(ctx, now = ctx.now()) {
       }
     }
   }
+  expireHistoryPieces(ctx, now, allowedHistoryDays);
   run(db, 'DELETE FROM usage WHERE at < ?', now - 400 * DAY);
   run(db, 'DELETE FROM login_tokens WHERE expires < ?', now);
   run(db, 'DELETE FROM sessions WHERE expires < ?', now);

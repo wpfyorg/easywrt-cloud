@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { HISTORY_DEFAULT_DAYS } from './history.mjs';
 
 const schema = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 
@@ -53,9 +54,10 @@ export function deleteRouter(ctx, routerId) {
   const db = ctx.db;
   tx(db, () => {
     for (const table of ['samples', 'samples_hourly', 'devices', 'device_traffic', 'snapshots', 'usage',
-      'backups', 'actions', 'alert_events']) {
+      'backups', 'actions', 'alert_events', 'history_pieces']) {
       run(db, `DELETE FROM ${table} WHERE router_id = ?`, routerId);
     }
+    run(db, 'DELETE FROM history_store WHERE router_id = ?', routerId);
     run(db, 'DELETE FROM pairings WHERE router_id = ?', routerId);
     run(db, 'DELETE FROM routers WHERE id = ?', routerId);
   });
@@ -64,4 +66,38 @@ export function deleteRouter(ctx, routerId) {
 
 export function deleteBackupFile(ctx, routerId, backupId) {
   rmSync(join(ctx.dataDir, 'backups', String(routerId), `${backupId}.ewb`), { force: true });
+}
+
+export function disableHistoryStoreTx(db, routerId) {
+  run(db, 'DELETE FROM history_pieces WHERE router_id = ?', routerId);
+  run(db, `INSERT INTO history_store (router_id, enabled, days, epoch) VALUES (?, 0, ?, 1)
+    ON CONFLICT(router_id) DO UPDATE SET enabled = 0, epoch = epoch + 1`, routerId, HISTORY_DEFAULT_DAYS);
+}
+
+export function disableHistoryStore(ctx, routerId) {
+  tx(ctx.db, () => disableHistoryStoreTx(ctx.db, routerId));
+}
+
+export function moveHistory(ctx, userId, sourceId, targetId) {
+  const db = ctx.db;
+  return tx(db, () => {
+    const count = get(db, `SELECT count(*) AS n FROM routers r JOIN users u ON u.id = r.user_id
+      WHERE r.id IN (?, ?) AND r.user_id = ? AND u.deleted IS NULL`, sourceId, targetId, userId).n;
+    if (count !== 2) {
+      const err = new Error('Router not found');
+      err.status = 404;
+      throw err;
+    }
+    const targetPieces = get(db, 'SELECT count(*) AS n FROM history_pieces WHERE router_id = ?', targetId).n;
+    if (targetPieces > 0) return { ok: false, reason: 'target_has_pieces' };
+    const source = get(db, 'SELECT enabled, days, epoch FROM history_store WHERE router_id = ?', sourceId);
+    const target = get(db, 'SELECT enabled, days, epoch FROM history_store WHERE router_id = ?', targetId);
+    const epoch = Math.max(source?.epoch ?? 0, target?.epoch ?? 0) + 1;
+    run(db, `INSERT INTO history_store (router_id, enabled, days, epoch) VALUES (?, ?, ?, ?)
+      ON CONFLICT(router_id) DO UPDATE SET enabled = excluded.enabled, days = excluded.days,
+        epoch = excluded.epoch`, targetId, source?.enabled ?? 0, source?.days ?? HISTORY_DEFAULT_DAYS, epoch);
+    run(db, 'UPDATE history_pieces SET router_id = ? WHERE router_id = ?', targetId, sourceId);
+    disableHistoryStoreTx(db, sourceId);
+    return { ok: true };
+  });
 }
