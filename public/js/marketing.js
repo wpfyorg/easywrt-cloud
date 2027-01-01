@@ -657,6 +657,7 @@ function renderSecurity() {
     ['DNS history', 'Lookup totals; domain names only if you turn them on', '7 days on Free · 1 year on Premium'],
     ['Data usage', 'Router totals for each accounting period', '400 days'],
     ['Encrypted backups', 'A file we cannot read, plus its size and time', 'Latest 1 on Free · 30 on Premium'],
+    ['Encrypted history storage', 'Encrypted history pieces uploaded by the router when history storage is on, plus their size, time and checksum; we cannot read the pieces', '7, 30 or 90 days as chosen, or deleted sooner'],
     ['Actions and alerts', 'What was requested or raised, when, and the outcome', 'Alerts for 1 year · actions until the router is removed']
   ].map(([name, includes, keep]) => `<tr><td>${esc(name)}</td><td>${esc(includes)}</td><td>${esc(keep)}</td></tr>`).join('');
 
@@ -727,7 +728,7 @@ function renderSecurity() {
           <span class="privacy-note-icon privacy-note-icon--warn">${icon('shield-lock')}</span>
           <span class="privacy-note-tag">Threat model</span>
           <strong>What a compromised server could do</strong>
-          <p>Read stored readings and DNS history, and queue actions from the fixed list to paired routers. It could not read the contents of encrypted backups or route your internet traffic through the service.</p>
+          <p>Read stored readings and DNS history, and queue actions from the fixed list to paired routers. It could not read the contents of encrypted backups or encrypted history pieces, or route your internet traffic through the service.</p>
         </article>
         <article class="privacy-note">
           <span class="privacy-note-icon privacy-note-icon--key">${icon('key')}</span>

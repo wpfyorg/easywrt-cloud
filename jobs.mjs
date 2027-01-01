@@ -2,6 +2,7 @@ import { all, run, tx, deleteRouter, deleteBackupFile } from './db.mjs';
 import { keepsPremiumData, limitsFor, getSubscription } from './billing.mjs';
 import { deliverPendingAlerts, runOfflineChecks, checkBackupMissing } from './alerts.mjs';
 import { DAY } from './util.mjs';
+import { HISTORY_DEFAULT_DAYS, historyDayStartMs } from './history.mjs';
 
 export async function minuteTick(ctx, now = ctx.now()) {
   const db = ctx.db;
@@ -41,6 +42,25 @@ function purgeUser(ctx, userId, routerIds) {
   run(db, 'DELETE FROM users WHERE id = ?', userId);
 }
 
+function expireHistoryPieces(ctx, now) {
+  const db = ctx.db;
+  const rows = all(db, `SELECT p.router_id, p.kind, p.day, p.updated,
+      r.id AS existing_router, coalesce(s.days, ?) AS days
+    FROM history_pieces p
+    LEFT JOIN routers r ON r.id = p.router_id
+    LEFT JOIN history_store s ON s.router_id = p.router_id`, HISTORY_DEFAULT_DAYS);
+  const expired = rows.filter(row => row.existing_router === null
+    ? row.updated <= now - 30 * DAY
+    : historyDayStartMs(row.day) / 1000 < now - row.days * DAY);
+  if (!expired.length) return;
+  tx(db, () => {
+    for (const row of expired) {
+      run(db, `DELETE FROM history_pieces WHERE router_id = ? AND kind = ? AND day = ?`,
+        row.router_id, row.kind, row.day);
+    }
+  });
+}
+
 export function dailyTick(ctx, now = ctx.now()) {
   const db = ctx.db;
   const users = all(db, 'SELECT * FROM users');
@@ -66,6 +86,7 @@ export function dailyTick(ctx, now = ctx.now()) {
       }
     }
   }
+  expireHistoryPieces(ctx, now);
   run(db, 'DELETE FROM usage WHERE at < ?', now - 400 * DAY);
   run(db, 'DELETE FROM login_tokens WHERE expires < ?', now);
   run(db, 'DELETE FROM sessions WHERE expires < ?', now);
