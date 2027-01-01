@@ -150,12 +150,8 @@ function pairAside() {
   </aside>`;
 }
 
-function renderPair(params) {
+function renderPair() {
   UI.pageTitle = 'Pair a router';
-  if (!state.account) {
-    navigate(hrefWith('/login', { next: hrefWith('/pair', { code: params.code }) }), { replace: true });
-    return '';
-  }
   const p = UI.pairing;
   const full = state.routers.length >= state.plan.routers;
   const error = UI.formError ? `<div class="notice notice--error" role="alert">${esc(UI.formError)}</div>` : '';
