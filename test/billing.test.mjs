@@ -45,8 +45,8 @@ test('trial: starts on first pairing approval, lasts 14 days, and unlocks Premiu
     await signIn(app, 'owner@example.com');
     let user = userOf(app);
     assert.equal(user.trial_end, null, 'starting a pairing does not start the trial');
-    const approved = await app.api.postForm('/pair', { code: started.code });
-    assert.equal(approved.status, 303);
+    const approved = await app.api.post('/pair', { code: started.code });
+    assert.equal(approved.status, 200);
     user = userOf(app);
     assert.equal(user.trial_end, null, 'approval does not start the trial');
     const polled = await pollPair(app, started.poll);
@@ -64,27 +64,27 @@ test('trial: starts on first pairing approval, lasts 14 days, and unlocks Premiu
   }
 });
 
-test('checkout: redirects to Dodo checkout, rejects unknown or unconfigured plans, enforces the lifetime cap', async () => {
+test('checkout: returns the Dodo checkout link, rejects unknown or unconfigured plans, enforces the lifetime cap', async () => {
   const app = await startApp({ products: { monthly: 'p_m', yearly: 'p_y', lifetime: 'p_l' } });
   try {
     await pairedRouter(app, 'owner@example.com');
     const user = userOf(app);
     resetSent(app);
-    const monthly = await app.api.postForm('/billing', { plan: 'monthly' });
-    assert.equal(monthly.status, 303);
-    assert.equal(monthly.headers.get('location'), 'https://checkout.dodo.test/pay');
+    const monthly = await app.api.post('/checkout', { plan: 'monthly' });
+    assert.equal(monthly.status, 200);
+    assert.equal(monthly.data.url, 'https://checkout.dodo.test/pay');
     assert.equal(app.sent.dodo.length, 1);
     assert.deepEqual(app.sent.dodo[0], {
       plan: 'monthly', productId: 'p_m', email: 'owner@example.com', userId: user.id,
-      returnUrl: `${app.base}/billing?paid=1`,
+      returnUrl: `${app.base}/app/billing?paid=1`,
     });
-    const yearly = await app.api.postForm('/billing', { plan: 'yearly' });
-    assert.equal(yearly.status, 303);
+    const yearly = await app.api.post('/checkout', { plan: 'yearly' });
+    assert.equal(yearly.status, 200);
     assert.equal(app.sent.dodo[1].productId, 'p_y');
 
-    const unknown = await app.api.postForm('/billing', { plan: 'forever' });
-    assert.equal(unknown.status, 503);
-    assert.match(unknown.text, /Choose a plan/);
+    const unknown = await app.api.post('/checkout', { plan: 'forever' });
+    assert.equal(unknown.status, 400);
+    assert.equal(unknown.data.code, 'bad_plan');
     assert.equal(app.sent.dodo.length, 2);
 
     // Lifetime cap: 100 sold blocks checkout and hides the buy button.
@@ -92,13 +92,11 @@ test('checkout: redirects to Dodo checkout, rejects unknown or unconfigured plan
       const info = app.ctx.db.prepare('INSERT INTO users (email, created) VALUES (?, ?)').run(`lifetime${i}@example.com`, app.now);
       app.ctx.db.prepare("INSERT INTO subscriptions (user_id, plan, status, updated) VALUES (?, 'lifetime', 'active', ?)").run(Number(info.lastInsertRowid), app.now);
     }
-    const soldOut = await app.api.postForm('/billing', { plan: 'lifetime' });
+    const soldOut = await app.api.post('/checkout', { plan: 'lifetime' });
     assert.equal(soldOut.status, 409);
     assert.match(soldOut.text, /Lifetime is sold out/);
     assert.equal(app.sent.dodo.length, 2);
-    const page = await app.api.get('/billing');
-    assert.doesNotMatch(page.text, /name="plan" value="lifetime"/);
-    assert.match(page.text, /Lifetime is sold out/);
+    assert.equal((await app.api.app('/state')).data.plan.lifetime_left, 0);
   } finally {
     await app.close();
   }
@@ -112,7 +110,7 @@ test('checkout: a lifetime account cannot start another checkout', async () => {
     app.ctx.db.prepare("INSERT INTO subscriptions (user_id, plan, status, updated) VALUES (?, 'lifetime', 'active', ?)")
       .run(user.id, app.now);
     resetSent(app);
-    const res = await app.api.postForm('/billing', { plan: 'monthly' });
+    const res = await app.api.post('/checkout', { plan: 'monthly' });
     assert.equal(res.status, 409);
     assert.match(res.text, /lifetime access/);
     assert.equal(app.sent.dodo.length, 0);
@@ -126,7 +124,7 @@ test('checkout: reports missing product configuration without calling Dodo', asy
   try {
     await pairedRouter(app, 'owner@example.com');
     resetSent(app);
-    const res = await app.api.postForm('/billing', { plan: 'monthly' });
+    const res = await app.api.post('/checkout', { plan: 'monthly' });
     assert.equal(res.status, 503);
     assert.match(res.text, /Could not start checkout/);
     assert.equal(app.sent.dodo.length, 0);

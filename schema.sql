@@ -61,6 +61,13 @@ CREATE TABLE IF NOT EXISTS snapshots (
 );
 CREATE INDEX IF NOT EXISTS snapshots_router_at ON snapshots(router_id, at);
 
+-- One row per router counting segment (a boot, or a counter reset) in an accounting period.
+CREATE TABLE IF NOT EXISTS usage (
+  router_id INTEGER NOT NULL, period TEXT NOT NULL, segment TEXT NOT NULL,
+  at INTEGER NOT NULL, rx INTEGER NOT NULL, tx INTEGER NOT NULL,
+  PRIMARY KEY (router_id, period, segment)
+) WITHOUT ROWID;
+
 CREATE TABLE IF NOT EXISTS backups (
   id INTEGER PRIMARY KEY, router_id INTEGER NOT NULL, at INTEGER NOT NULL,
   size INTEGER NOT NULL, sha256 TEXT NOT NULL

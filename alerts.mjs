@@ -76,7 +76,7 @@ function routerName(router) {
 
 export function alertText(ctx, router, kind, detail) {
   const name = routerName(router);
-  const link = `${ctx.baseUrl}/routers/${router.id}`;
+  const link = `${ctx.baseUrl}/app/routers/${router.id}`;
   const tail = `\n\n${link}`;
   switch (kind) {
     case 'offline':

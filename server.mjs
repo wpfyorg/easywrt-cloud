@@ -23,6 +23,7 @@ export function createApp({ env = process.env, ...overrides } = {}) {
     telegram: overrides.telegram ?? makeTelegram({ token: telegramToken }),
     discord: overrides.discord ?? makeDiscord(),
     dodo: overrides.dodo ?? makeDodo({ apiKey: env.DODO_API_KEY }),
+    communityTesting: env.COMMUNITY_TESTING === '1',
     telegramBotUsername: String(env.TELEGRAM_BOT_USERNAME || '').replace(/^@/, ''),
     telegramWebhookSecret: telegramToken
       ? createHash('sha256').update(`ewc-telegram:${telegramToken}`).digest('hex').slice(0, 32)
@@ -37,7 +38,10 @@ async function handle(ctx, req, res) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Content-Security-Policy',
-    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; form-action 'self' https://checkout.dodopayments.com https://test.checkout.dodopayments.com; base-uri 'none'; frame-ancestors 'none'");
+    "default-src 'self'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; form-action 'self' https://checkout.dodopayments.com https://test.checkout.dodopayments.com; base-uri 'none'; frame-ancestors 'none'");
+  const method = req.method;
+  // Uptime checks use HEAD; Node drops the body from the reply.
+  if (method === 'HEAD') req.method = 'GET';
   try {
     url = new URL(req.url || '/', 'http://local');
     if (url.pathname.startsWith('/v1/')) {
@@ -52,7 +56,7 @@ async function handle(ctx, req, res) {
   } catch (err) {
     const status = !url ? 400 : Number.isInteger(err?.status) ? err.status : 500;
     if (!res.headersSent) {
-      const json = url && (url.pathname.startsWith('/v1/') || url.pathname === '/billing/webhook');
+      const json = url && (/^\/(?:v1|app-api)\//.test(url.pathname) || url.pathname === '/billing/webhook');
       res.writeHead(status, {
         'Content-Type': json ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8',
         'Cache-Control': 'no-store',
@@ -66,7 +70,7 @@ async function handle(ctx, req, res) {
     const ms = Math.round(performance.now() - started);
     const pathname = url ? url.pathname : '[bad-request]';
     const logPath = pathname.startsWith('/telegram/webhook/') ? '/telegram/webhook/[redacted]' : pathname;
-    ctx.log(`${req.method} ${logPath} ${res.statusCode} ${ms}ms`);
+    ctx.log(`${method} ${logPath} ${res.statusCode} ${ms}ms`);
   }
 }
 

@@ -70,9 +70,8 @@ test('alerts: disabled rules stop alerts, including recovery', async () => {
   try {
     const router = await pairedRouter(app, 'owner@example.com');
     const user = app.ctx.db.prepare('SELECT * FROM users').get();
-    const page = await app.api.postForm('/alerts/rules', { wan_down: 'on', high_cpu: 'on' });
-    assert.equal(page.status, 303);
-    assert.match(page.headers.get('location'), /msg=rules/);
+    const page = await app.api.post('/alerts/rules', { offline: false, wan_down: true, high_cpu: true });
+    assert.equal(page.status, 200);
     const rows = app.ctx.db.prepare('SELECT kind, enabled FROM alert_rules WHERE user_id = ? ORDER BY kind').all(user.id);
     assert.equal(rows.find(r => r.kind === 'offline').enabled, 0);
     assert.equal(rows.find(r => r.kind === 'wan_down').enabled, 1);
@@ -177,12 +176,12 @@ test('alerts: Discord webhook tests are rate limited per account', async () => {
     await pairedRouter(app, 'owner@example.com');
     resetSent(app);
     for (let i = 0; i < 10; i++) {
-      const res = await app.api.postForm('/alerts/discord', { url: 'https://discord.com/api/webhooks/123/abc' });
-      assert.match(res.headers.get('location'), /msg=discord/);
+      const res = await app.api.post('/alerts/discord', { url: 'https://discord.com/api/webhooks/123/abc' });
+      assert.equal(res.status, 200);
     }
     assert.equal(app.sent.discord.length, 10);
-    const blocked = await app.api.postForm('/alerts/discord', { url: 'https://discord.com/api/webhooks/123/abc' });
-    assert.match(blocked.headers.get('location'), /err=discord_limit/);
+    const blocked = await app.api.post('/alerts/discord', { url: 'https://discord.com/api/webhooks/123/abc' });
+    assert.match(blocked.data.code, /^rate$/);
     assert.equal(app.sent.discord.length, 10);
   } finally {
     await app.close();
@@ -295,14 +294,14 @@ test('channels: Telegram link, webhook verification, Discord test and removal', 
     const router = await pairedRouter(app, 'owner@example.com');
     const user = app.ctx.db.prepare('SELECT * FROM users').get();
 
-    const start = await app.api.postForm('/alerts/telegram', {});
-    assert.equal(start.status, 303);
-    assert.match(start.headers.get('location'), /msg=telegram/);
+    const start = await app.api.post('/alerts/telegram', {});
+    assert.equal(start.status, 200);
     const pending = app.ctx.db.prepare("SELECT * FROM alert_channels WHERE kind = 'telegram'").get();
     assert.equal(pending.verified, 0);
     assert.match(pending.target, /^[0-9a-f]{64}$/);
-    const alertsPage = await app.api.get('/alerts');
-    assert.match(alertsPage.text, new RegExp(`https://t\\.me/EasyWRTAlertsBot\\?start=${pending.target}`));
+    const state = await app.api.app('/state');
+    assert.equal(state.data.channels.telegram, false);
+    assert.equal(state.data.channels.telegram_link, `https://t.me/EasyWRTAlertsBot?start=${pending.target}`);
 
     const secret = app.ctx.telegramWebhookSecret;
     assert.ok(secret);
@@ -331,12 +330,12 @@ test('channels: Telegram link, webhook verification, Discord test and removal', 
     // Discord rejects non-webhook URLs and stores a tested webhook.
     for (const url of ['', 'http://discord.com/api/webhooks/1/t', 'https://evil.example/api/webhooks/1/t',
       'https://discord.com/channels/1']) {
-      const res = await app.api.postForm('/alerts/discord', { url });
-      assert.equal(res.status, 303);
-      assert.match(res.headers.get('location'), /err=bad_discord/);
+      const res = await app.api.post('/alerts/discord', { url });
+      assert.equal(res.status, 400);
+      assert.equal(res.data.code, 'bad_discord');
     }
-    const good = await app.api.postForm('/alerts/discord', { url: 'https://discord.com/api/webhooks/123/abc' });
-    assert.match(good.headers.get('location'), /msg=discord/);
+    const good = await app.api.post('/alerts/discord', { url: 'https://discord.com/api/webhooks/123/abc' });
+    assert.equal(good.status, 200);
     assert.equal(app.sent.discord.length, 1);
     assert.match(app.sent.discord[0].text, /test message/);
     const channel = app.ctx.db.prepare("SELECT * FROM alert_channels WHERE kind = 'discord'").get();
@@ -353,12 +352,12 @@ test('channels: Telegram link, webhook verification, Discord test and removal', 
 
     // A failing Discord webhook is reported and not saved.
     app.ctx.discord = { send: async () => { throw new Error('bad webhook'); } };
-    const failed = await app.api.postForm('/alerts/discord', { url: 'https://discord.com/api/webhooks/9/z' });
-    assert.match(failed.headers.get('location'), /err=discord_failed/);
+    const failed = await app.api.post('/alerts/discord', { url: 'https://discord.com/api/webhooks/9/z' });
+    assert.match(failed.data.code, /^discord_failed$/);
 
     // Removing a channel stops delivery.
-    const removed = await app.api.postForm('/alerts/channel/delete', { kind: 'telegram' });
-    assert.match(removed.headers.get('location'), /msg=removed/);
+    const removed = await app.api.post('/alerts/remove', { kind: 'telegram' });
+    assert.equal(removed.status, 200);
     assert.equal(app.ctx.db.prepare("SELECT count(*) AS n FROM alert_channels WHERE kind = 'telegram'").get().n, 0);
     assert.equal(app.ctx.db.prepare("SELECT count(*) AS n FROM alert_channels WHERE user_id = ?").get(user.id).n, 1);
   } finally {
@@ -486,8 +485,8 @@ test('jobs: daily retention trims Free data, keeps Premium during the 14-day gra
 
     // Deleted accounts are purged with their routers and files.
     await signIn(app, 'other@example.com');
-    const del = await app.api.postForm('/account/delete', {});
-    assert.match(del.headers.get('location'), /msg=account_deleted/);
+    const del = await app.api.post('/account/delete', {});
+    assert.equal(del.status, 200);
     assert.ok(sub.prepare('SELECT deleted FROM users WHERE email = ?').get('other@example.com').deleted > 0);
     // The next daily run purges the marked account.
     dailyTick(app.ctx, app.now);

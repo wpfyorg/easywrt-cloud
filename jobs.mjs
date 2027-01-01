@@ -66,6 +66,7 @@ export function dailyTick(ctx, now = ctx.now()) {
       }
     }
   }
+  run(db, 'DELETE FROM usage WHERE at < ?', now - 400 * DAY);
   run(db, 'DELETE FROM login_tokens WHERE expires < ?', now);
   run(db, 'DELETE FROM sessions WHERE expires < ?', now);
   run(db, 'DELETE FROM alert_events WHERE at < ? AND sent = 1', now - 365 * DAY);

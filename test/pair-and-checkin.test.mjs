@@ -21,16 +21,16 @@ test('pair a fake router, check in, go offline, and queue an email alert', async
 
     // 3. Owner signs in with a magic link and sees the code.
     const next = await signIn(app, 'owner@example.com');
-    assert.equal(next, '/routers');
+    assert.equal(next, '/app/overview');
     assert.equal(app.sent.mail.length, 1);
     assert.match(app.sent.mail[0].text, /\/login\/verify\?token=/);
-    const pairPage = await app.api.get(`/pair?code=${started.data.code}`);
-    assert.equal(pairPage.status, 200);
-    assert.match(pairPage.text, new RegExp(started.data.code));
+    const check = await app.api.app(`/pair?code=${started.data.code.toLowerCase()}`);
+    assert.equal(check.status, 200);
+    assert.equal(check.data.code, started.data.code);
 
     // 4. Owner approves the router.
-    const approved = await app.api.postForm('/pair', { code: started.data.code });
-    assert.equal(approved.status, 303);
+    const approved = await app.api.post('/pair', { code: started.data.code });
+    assert.equal(approved.status, 200);
 
     // 5. Router polls once and receives its token.
     const polled = await pollPair(app, started.data.poll);
@@ -82,15 +82,14 @@ test('rejects unapproved, expired, and malformed pairing codes and tokens', asyn
   try {
     await signIn(app, 'owner@example.com');
     const started = await pairRouter(app, null, { model: 'Test' });
-    const badPage = await app.api.get('/pair?code=ZZZZ-ZZZZ');
-    assert.match(badPage.text, /expired or not valid/);
-    assert.doesNotMatch(badPage.text, /Approve<\/button>/);
+    const unknown = await app.api.app('/pair?code=ZZZZ-ZZZZ');
+    assert.equal(unknown.status, 400);
+    assert.equal(unknown.data.code, 'bad_code');
 
     app.advance(10 * 60 + 1);
-    const approve = await app.api.postForm('/pair', { code: started.code });
+    const approve = await app.api.post('/pair', { code: started.code });
     assert.equal(approve.status, 400);
     assert.match(approve.text, /expired or not valid/);
-    assert.doesNotMatch(approve.text, />Approve</);
     const polled = await pollPair(app, started.poll);
     assert.equal(polled.status, 404);
     assert.deepEqual(polled.data, { status: 'expired' });
@@ -114,11 +113,11 @@ test('pairing: unpolled approvals count toward the limit and poll re-checks it',
     app.ctx.db.prepare('UPDATE users SET trial_end = ? WHERE id = ?').run(app.now - 1, user.id);
 
     const first = await pairRouter(app, null);
-    const approveFirst = await app.api.postForm('/pair', { code: first.code });
-    assert.equal(approveFirst.status, 303);
+    const approveFirst = await app.api.post('/pair', { code: first.code });
+    assert.equal(approveFirst.status, 200);
     // The approved but unpolled pairing already uses the one free router slot.
     const second = await pairRouter(app, null);
-    const approveSecond = await app.api.postForm('/pair', { code: second.code });
+    const approveSecond = await app.api.post('/pair', { code: second.code });
     assert.equal(approveSecond.status, 400);
     assert.match(approveSecond.text, /Your plan includes 1 router/);
 
@@ -150,7 +149,7 @@ test('router token is not stored in plaintext and pairing enforces the router li
     // After the trial ends, the free plan allows one router; a second pairing is refused.
     app.advance(15 * 86400);
     const second = await pairRouter(app, null, { model: 'Second' });
-    const approve = await app.api.postForm('/pair', { code: second.code });
+    const approve = await app.api.post('/pair', { code: second.code });
     assert.equal(approve.status, 400);
     assert.match(approve.text, /Your plan includes 1 router/);
     const polled = await app.api.postJson('/v1/pair/poll', { poll: second.poll });

@@ -30,8 +30,8 @@ test('deleted accounts lose access through router tokens too', async () => {
   try {
     await signIn(app, 'owner@example.com');
     const router = await pairedRouter(app, 'owner@example.com');
-    const del = await app.api.postForm('/account/delete', {});
-    assert.equal(del.status, 303);
+    const del = await app.api.post('/account/delete', {});
+    assert.equal(del.status, 200);
     assert.equal((await checkin(app, router.token)).status, 401);
     assert.equal((await app.api.apiGet('/v1/status', router.token)).status, 401);
   } finally {
