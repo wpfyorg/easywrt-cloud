@@ -712,6 +712,7 @@ export function pagePrivacy(user) {
   <li>Device names, MAC addresses and traffic totals when device reporting is enabled on the router.</li>
   <li>DNS query totals. Domain names are stored only if you turn on domain uploads on the router.</li>
   <li>Encrypted configuration backups uploaded by the router. The passphrase stays on the router; we cannot read the backups.</li>
+  <li>Encrypted history files uploaded by the router when history storage is turned on; we cannot read them.</li>
   <li>Alert channels you connect (Telegram chat ID or Discord webhook URL) and alert history.</li>
   <li>Subscription and payment status from Dodo Payments. Card details never reach our server.</li>
 </ul>

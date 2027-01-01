@@ -91,3 +91,13 @@ CREATE TABLE IF NOT EXISTS alert_events (
 );
 CREATE INDEX IF NOT EXISTS alert_events_router_kind ON alert_events(router_id, kind, at);
 CREATE INDEX IF NOT EXISTS alert_events_unsent ON alert_events(sent, id);
+
+CREATE TABLE IF NOT EXISTS history_store (
+  router_id INTEGER PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0,
+  days INTEGER NOT NULL DEFAULT 30, epoch INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS history_pieces (
+  router_id INTEGER NOT NULL, kind TEXT NOT NULL, day TEXT NOT NULL,
+  size INTEGER NOT NULL, sha256 TEXT NOT NULL, updated INTEGER NOT NULL, epoch INTEGER NOT NULL,
+  PRIMARY KEY (router_id, kind, day)
+) WITHOUT ROWID;

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { timingSafeEqual } from 'node:crypto';
-import { all, get, run, tx, deleteRouter } from './db.mjs';
+import { all, get, run, tx, deleteRouter, deleteHistoryPieces } from './db.mjs';
 import {
   isPremium, limitsFor, billingState, getSubscription, lifetimeSold, LIFETIME_CAP,
   createCheckoutUrl, verifyDodoSignature, applyDodoEvent, PLANS,
@@ -738,11 +738,13 @@ export async function handleWeb(ctx, req, res, url) {
 
   if (method === 'POST' && path === '/account/delete') {
     if (!pageUser) return redirect(res, '/login');
+    const routerIds = all(db, 'SELECT id FROM routers WHERE user_id = ?', pageUser.id).map(row => row.id);
     tx(db, () => {
       run(db, 'UPDATE users SET deleted = ? WHERE id = ?', now, pageUser.id);
       run(db, 'DELETE FROM sessions WHERE user_id = ?', pageUser.id);
       run(db, 'DELETE FROM login_tokens WHERE user_id = ?', pageUser.id);
     });
+    for (const routerId of routerIds) deleteHistoryPieces(ctx, routerId);
     res.setHeader('Set-Cookie', cookieHeader('', 0));
     return redirect(res, '/login?msg=account_deleted');
   }

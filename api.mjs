@@ -1,7 +1,11 @@
-import { randomInt, createHash } from 'node:crypto';
-import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { randomInt, randomBytes, createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { all, get, run, tx, deleteBackupFile } from './db.mjs';
+import { all, get, run, tx, deleteBackupFile, deleteHistoryPieces } from './db.mjs';
+import {
+  HISTORY_DAYS, HISTORY_DEFAULT_DAYS, HISTORY_KINDS, HISTORY_MAX_PIECE, HISTORY_MAX_TOTAL,
+  historyDayAt, historyPieceDir, historyPieceFile, validHistoryDay,
+} from './history.mjs';
 import { isPremium, keepsPremiumData, limitsFor } from './billing.mjs';
 import { queueAlert, checkSustained } from './alerts.mjs';
 import {
@@ -370,6 +374,178 @@ async function downloadBackup(ctx, req, res, router, backupId) {
   res.end(file);
 }
 
+function historyMeta(db, routerId) {
+  const row = get(db, 'SELECT enabled, days, epoch FROM history_store WHERE router_id = ?', routerId);
+  return row ? { enabled: row.enabled === 1, days: row.days, epoch: row.epoch }
+    : { enabled: false, days: HISTORY_DEFAULT_DAYS, epoch: 0 };
+}
+
+function saveHistoryMeta(db, routerId, meta) {
+  run(db, `INSERT INTO history_store (router_id, enabled, days, epoch) VALUES (?, ?, ?, ?)
+    ON CONFLICT(router_id) DO UPDATE SET enabled = excluded.enabled, days = excluded.days,
+      epoch = excluded.epoch`, routerId, meta.enabled ? 1 : 0, meta.days, meta.epoch);
+}
+
+async function listHistoryStore(ctx, req, res, router) {
+  if (!router) return fail(res, 401);
+  const meta = historyMeta(ctx.db, router.id);
+  const pieces = all(ctx.db, `SELECT kind, day, size, sha256, updated, epoch
+    FROM history_pieces WHERE router_id = ? ORDER BY day, kind`, router.id);
+  const used = pieces.reduce((sum, piece) => sum + piece.size, 0);
+  return sendJson(res, 200, {
+    enabled: meta.enabled, epoch: meta.epoch, days: meta.days,
+    used, max: HISTORY_MAX_TOTAL, pieces,
+  });
+}
+
+async function putHistoryPiece(ctx, req, res, router, kind, day) {
+  if (!router) return fail(res, 401);
+  const epochHeader = typeof req.headers['x-history-epoch'] === 'string'
+    ? req.headers['x-history-epoch'].trim() : '';
+  const daysHeader = typeof req.headers['x-history-days'] === 'string'
+    ? req.headers['x-history-days'].trim() : '';
+  if (!/^\d+$/.test(epochHeader)) return fail(res, 400);
+  const epoch = Number(epochHeader);
+  if (!Number.isSafeInteger(epoch)) return fail(res, 400);
+  if (!HISTORY_DAYS.some(value => String(value) === daysHeader)) return fail(res, 400);
+  const days = Number(daysHeader);
+  const now = ctx.now();
+  if (day > historyDayAt(now + 2 * DAY)) return fail(res, 400);
+
+  const raw = await readBody(req, HISTORY_MAX_PIECE);
+  if (!raw.length) return fail(res, 400);
+  const sha256 = createHash('sha256').update(raw).digest('hex');
+  const result = tx(ctx.db, () => {
+    const alive = get(ctx.db, `SELECT r.id FROM routers r JOIN users u ON u.id = r.user_id
+      WHERE r.id = ? AND u.deleted IS NULL`, router.id);
+    if (!alive) return { status: 401, body: { ok: false } };
+    const meta = historyMeta(ctx.db, router.id);
+    if (!meta.enabled) return { status: 409, body: { ok: false } };
+    if (epoch < meta.epoch) return { status: 409, body: { ok: false, epoch: meta.epoch } };
+    const existing = get(ctx.db, `SELECT * FROM history_pieces
+      WHERE router_id = ? AND kind = ? AND day = ?`, router.id, kind, day);
+    const file = historyPieceFile(ctx.dataDir, router.id, kind, day);
+    if (existing && existing.sha256 === sha256 && existsSync(file)) {
+      if (epoch > existing.epoch) {
+        run(ctx.db, `UPDATE history_pieces SET epoch = ?, updated = ?
+          WHERE router_id = ? AND kind = ? AND day = ?`, epoch, now, router.id, kind, day);
+      }
+      saveHistoryMeta(ctx.db, router.id, {
+        enabled: meta.enabled, days, epoch: Math.max(meta.epoch, epoch),
+      });
+      return { status: 200, body: { ok: true, size: raw.length, sha256 } };
+    }
+    const used = get(ctx.db, `SELECT coalesce(sum(size), 0) AS n FROM history_pieces
+      WHERE router_id = ? AND NOT (kind = ? AND day = ?)`, router.id, kind, day).n;
+    if (used + raw.length > HISTORY_MAX_TOTAL) return { status: 413, body: { ok: false } };
+    mkdirSync(historyPieceDir(ctx.dataDir, router.id), { recursive: true });
+    const temp = `${file}.${randomBytes(6).toString('hex')}.tmp`;
+    try {
+      writeFileSync(temp, raw);
+      renameSync(temp, file);
+    } catch (err) {
+      rmSync(temp, { force: true });
+      throw err;
+    }
+    run(ctx.db, `INSERT INTO history_pieces (router_id, kind, day, size, sha256, updated, epoch)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(router_id, kind, day) DO UPDATE SET size = excluded.size, sha256 = excluded.sha256,
+        updated = excluded.updated, epoch = excluded.epoch`,
+    router.id, kind, day, raw.length, sha256, now, epoch);
+    saveHistoryMeta(ctx.db, router.id, {
+      enabled: meta.enabled, days, epoch: Math.max(meta.epoch, epoch),
+    });
+    return { status: 200, body: { ok: true, size: raw.length, sha256 } };
+  });
+  return sendJson(res, result.status, result.body);
+}
+
+async function getHistoryPiece(ctx, req, res, router, kind, day) {
+  if (!router) return fail(res, 401);
+  const row = get(ctx.db, `SELECT kind FROM history_pieces
+    WHERE router_id = ? AND kind = ? AND day = ?`, router.id, kind, day);
+  if (!row) return fail(res, 404);
+  let file;
+  try {
+    file = readFileSync(historyPieceFile(ctx.dataDir, router.id, kind, day));
+  } catch {
+    return fail(res, 404);
+  }
+  res.writeHead(200, {
+    'Content-Type': 'application/octet-stream',
+    'Content-Length': file.length,
+    'Cache-Control': 'no-store',
+  });
+  res.end(file);
+}
+
+async function setHistorySettings(ctx, req, res, router) {
+  if (!router) return fail(res, 401);
+  const data = parseJson(await readBody(req, 4096));
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return fail(res, 400);
+  const hasEnabled = Object.hasOwn(data, 'enabled');
+  const hasDays = Object.hasOwn(data, 'days');
+  if (!hasEnabled && !hasDays) return fail(res, 400);
+  if (hasEnabled && typeof data.enabled !== 'boolean') return fail(res, 400);
+  if (hasDays && !HISTORY_DAYS.includes(data.days)) return fail(res, 400);
+  const result = tx(ctx.db, () => {
+    const alive = get(ctx.db, `SELECT r.id FROM routers r JOIN users u ON u.id = r.user_id
+      WHERE r.id = ? AND u.deleted IS NULL`, router.id);
+    if (!alive) return { status: 401, body: { ok: false } };
+    const meta = historyMeta(ctx.db, router.id);
+    const next = {
+      enabled: hasEnabled ? data.enabled : meta.enabled,
+      days: hasDays ? data.days : meta.days,
+      epoch: meta.epoch,
+    };
+    saveHistoryMeta(ctx.db, router.id, next);
+    return {
+      status: 200,
+      body: { ok: true, enabled: next.enabled, days: next.days, epoch: next.epoch },
+    };
+  });
+  return sendJson(res, result.status, result.body);
+}
+
+async function clearHistoryStore(ctx, req, res, router) {
+  if (!router) return fail(res, 401);
+  const data = parseJson(await readBody(req, 4096));
+  if (!data || typeof data !== 'object' || Array.isArray(data) ||
+      !Number.isSafeInteger(data.epoch) || data.epoch < 0) return fail(res, 400);
+  const result = tx(ctx.db, () => {
+    const alive = get(ctx.db, `SELECT r.id FROM routers r JOIN users u ON u.id = r.user_id
+      WHERE r.id = ? AND u.deleted IS NULL`, router.id);
+    if (!alive) return { status: 401, body: { ok: false } };
+    const meta = historyMeta(ctx.db, router.id);
+    if (data.epoch < meta.epoch) {
+      return { status: 409, body: { ok: false, epoch: meta.epoch } };
+    }
+    const stale = all(ctx.db, `SELECT kind, day FROM history_pieces
+      WHERE router_id = ? AND epoch < ?`, router.id, data.epoch);
+    if (stale.length) {
+      run(ctx.db, 'DELETE FROM history_pieces WHERE router_id = ? AND epoch < ?', router.id, data.epoch);
+    }
+    if (data.epoch > meta.epoch) {
+      saveHistoryMeta(ctx.db, router.id, {
+        enabled: meta.enabled, days: meta.days, epoch: data.epoch,
+      });
+    }
+    return { status: 200, body: { ok: true, epoch: data.epoch }, stale };
+  });
+  if (result.stale) {
+    for (const piece of result.stale) {
+      rmSync(historyPieceFile(ctx.dataDir, router.id, piece.kind, piece.day), { force: true });
+    }
+  }
+  return sendJson(res, result.status, result.body);
+}
+
+async function deleteHistoryStore(ctx, req, res, router) {
+  if (!router) return fail(res, 401);
+  deleteHistoryPieces(ctx, router.id);
+  return sendJson(res, 200, { ok: true });
+}
+
 const SIMPLE_ACTIONS = new Set(['reboot', 'wifi_restart', 'speedtest']);
 
 export function validateAction(type, input) {
@@ -399,6 +575,18 @@ export async function handleApi(ctx, req, res, url) {
   if (route === 'POST /v1/pair/poll') return pairPoll(ctx, req, res);
 
   const router = routerAuth(ctx, req);
+  if (route === 'GET /v1/history-store') return listHistoryStore(ctx, req, res, router);
+  if (route === 'POST /v1/history-store/settings') return setHistorySettings(ctx, req, res, router);
+  if (route === 'POST /v1/history-store/clear') return clearHistoryStore(ctx, req, res, router);
+  if (route === 'DELETE /v1/history-store') return deleteHistoryStore(ctx, req, res, router);
+  const pieceMatch = /^\/v1\/history-store\/([^/]+)\/([^/]+)$/.exec(url.pathname);
+  if (pieceMatch && (req.method === 'GET' || req.method === 'PUT')) {
+    if (!router) return fail(res, 401);
+    const [, kind, day] = pieceMatch;
+    if (!HISTORY_KINDS.includes(kind) || !validHistoryDay(day)) return fail(res, 400);
+    if (req.method === 'PUT') return putHistoryPiece(ctx, req, res, router, kind, day);
+    return getHistoryPiece(ctx, req, res, router, kind, day);
+  }
   switch (route) {
     case 'GET /v1/status': return status(ctx, req, res, router);
     case 'PUT /v1/snapshots': return putSnapshots(ctx, req, res, router);
