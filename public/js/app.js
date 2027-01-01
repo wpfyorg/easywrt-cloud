@@ -108,6 +108,36 @@ const CLICKS = {
     openModal(confirmModal({ title: `Remove ${router.name}?`, copy: `This permanently deletes its history, alerts and ${plural(count, 'backup')} from the cloud. The router itself is not changed.`, button: 'Remove router', action: 'delete-router', attrs: `data-id="${router.id}"` }));
   },
   'delete-router': async (el) => { if (await change(`/routers/${el.dataset.id}/delete`, {}, 'Router removed.', el)) navigate('/app/routers', { replace: true }); },
+  'open-move-history': (el) => {
+    const router = routerById(el.dataset.id);
+    const target = routerById(document.getElementById('history-target')?.value);
+    if (!router || !target) return;
+    openModal(confirmModal({
+      title: `Move saved history to ${target.name}?`,
+      copy: `The saved history moves to ${target.name}. History storage turns off on ${router.name}, so it stops uploading until you turn it on again.`,
+      button: 'Move saved history', action: 'move-history', attrs: `data-id="${router.id}" data-target="${target.id}"`, danger: false
+    }));
+  },
+  'move-history': async (el) => {
+    const from = routerById(el.dataset.id);
+    const to = routerById(el.dataset.target);
+    if (await change(`/routers/${el.dataset.id}/history/move`, { target: Number(el.dataset.target) }, `Saved history moved to ${to.name}. History storage is off on ${from.name}.`, el)) {
+      navigate(`/app/routers/${to.id}`);
+    }
+  },
+  'open-delete-history': (el) => {
+    const router = routerById(el.dataset.id);
+    if (!router) return;
+    openModal(confirmModal({
+      title: 'Delete saved history?',
+      copy: `This deletes all saved history for ${router.name} and turns history storage off, so an upload that is running is refused. This cannot be undone.`,
+      button: 'Delete saved history', action: 'delete-history', attrs: `data-id="${router.id}"`
+    }));
+  },
+  'delete-history': (el) => {
+    const router = routerById(el.dataset.id);
+    return change(`/routers/${el.dataset.id}/history/delete`, {}, `Saved history deleted. History storage is off on ${router.name}.`, el);
+  },
   'resolve-alert': (el) => change('/alerts/resolve', { id: Number(el.dataset.id) }, 'Alert resolved.', el),
   'resolve-all-alerts': (el) => change('/alerts/resolve', { all: true }, 'All alerts resolved.', el),
   'telegram-connect': (el) => change('/alerts/telegram', {}, '', el),

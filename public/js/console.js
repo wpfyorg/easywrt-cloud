@@ -306,6 +306,17 @@ function renderRouterDetail(router) {
   const remote = plan.premium
     ? `<div class="quick-actions">${Object.entries(ACTIONS).map(([type, a]) => `<button type="button" class="btn ${a.danger ? 'btn-danger-outline' : 'btn-outline-dark'} btn-sm" data-action="open-remote" data-type="${type}" data-id="${router.id}">${icon(a.icon)} ${a.button}</button>`).join('')}</div>`
     : `<p class="panel-desc">Remote actions are part of Premium. <a class="text-link" href="/app/billing">See plans</a></p>`;
+  const history = router.history || { enabled: false, days: 30, epoch: 0, count: 0, used: 0, updated: null, max: 24 * 1024 * 1024 };
+  const otherRouters = state.routers.filter((r) => r.id !== router.id);
+  const historyStatus = `<p class="panel-sub" id="history-status">History storage: <strong>${history.enabled ? 'On' : 'Off'}</strong> · ${fmtSize(history.used)} of ${fmtSize(history.max)} used · ${history.updated ? `last update ${fmtDateTime(history.updated * 1000)}` : 'no updates yet'}</p>`;
+  const historyControls = (history.count > 0 || history.enabled) ? `<div class="data-actions">
+    ${history.count > 0 ? (otherRouters.length
+      ? `<div class="data-action-row"><div class="data-action-main"><strong>Move saved history</strong><span>Moves the saved pieces to another router and turns history storage off on this one.</span></div><div class="data-action-buttons"><label class="sr-only" for="history-target">Move to router</label><select class="select" id="history-target">${otherRouters.map((r) => `<option value="${r.id}">${esc(r.name)}</option>`).join('')}</select><button type="button" class="btn btn-outline-dark btn-sm" data-action="open-move-history" data-id="${router.id}">${icon('arrow-right')} Move</button></div></div>`
+      : '<p class="panel-sub">Pair another router to move saved history to it.</p>')
+    : ''}
+    <div class="data-action-row"><div class="data-action-main"><strong>Delete saved history</strong><span>Deletes all saved history for this router and turns history storage off, so an upload that is running is refused.</span></div><button type="button" class="btn btn-danger-outline btn-sm" data-action="open-delete-history" data-id="${router.id}">Delete saved history</button></div>
+  </div>` : '';
+  const historyPanel = panel('History storage', 'Encrypted history pieces uploaded by the router. We cannot read them.', historyStatus + historyControls);
   return head + pausedNote + tabs + stats + `<div class="detail-grid"><div class="stack">
       ${panel(label, `Last ${RANGE_LABELS[UI.metricRange]}. Longer periods use hourly figures.`, metricTabs + (chart || (data ? empty('activity', 'No readings in this period', key === 'latency' ? 'Latency needs Internet Latency monitoring turned on in EasyWRT.' : 'Readings appear after the router checks in. Hourly figures start after the first full hour.') : viewState(view))), rangeButtons('metricRange'))}
       ${panel('Devices', 'Busiest devices first. Needs the bandwidth monitor (nlbwmon) on the router.', (devices.length ? deviceTable : empty('devices', 'No devices reported', 'Devices appear within five minutes when device reporting is on.')) + soonRow('devices', 'IP address and connection type', 'Each device’s address, and whether it uses Wi-Fi or a cable.'))}
@@ -313,6 +324,7 @@ function renderRouterDetail(router) {
       ${panel('Remote actions', 'The router collects these at its next check-in.', remote + soonRow('activity', 'Speed test results', 'Download, upload and latency here. For now, results stay on the router.'))}
       ${panel('Recent actions', '', actions.length ? `<div class="action-list">${actions.map(actionRow).join('')}</div>` : empty('activity', 'No actions yet', 'Requests you send to this router are listed here.'))}
       ${panel('Connection', 'Outbound check-ins only. No port is opened on your network.', `<dl class="fact-list"><div><dt>EasyWRT version</dt><dd>${esc(router.version || '—')}</dd></div><div><dt>Paired</dt><dd>${fmtDate(router.created * 1000)}</dd></div><div><dt>Last backup</dt><dd>${backup ? `${relTime(backup.createdAt)} · ${fmtSize(backup.size)}` : 'None yet'}</dd></div></dl>`)}
+      ${historyPanel}
     </div></div>
     <section class="panel danger-panel"><div class="panel-head"><div><h2 class="panel-title">Remove this router</h2><p class="panel-sub">Deletes its history, backups and alerts from the cloud. The router itself is not changed.</p></div><button type="button" class="btn btn-danger-outline btn-sm" data-action="open-delete-router" data-id="${router.id}">Remove router</button></div></section>`;
 }
